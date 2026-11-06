@@ -1,0 +1,16 @@
+{
+  "source_commit": "d37e2b3dc06f0400f5b0b0527578ef4d78bf5b36",
+  "python": "3.10.22",
+  "compiler": "c++ (GCC) 16.2.1 20260810",
+  "extra_compile_args": [
+    "-std=c++17",
+    "-O3"
+  ],
+  "debug_build": false,
+  "command": "env -u DEBUG_BUILD .venv/bin/python third_party/lic-hpcm/src/entropy_models/entropy_coders/unbounded_rans/setup.py build_ext --build-lib .runtime/hpcm-native --build-temp .runtime/hpcm-build",
+  "note": "Native coder sources identical to initial build revision c271cfe2412071e7cacf4186825f1bbff4434664; no native source changes in checkpoint-compatible pin.",
+  "extension_sha256": {
+    "_CXX": "0b91e1b785bb6de1228f8b22d48dc7bd9d1b65f58f6c24e534b854be87e9d759",
+    "unbounded_ans": "3899d188f2be8dbaec0036495a043d750ddcb1db309df2a24fbcbd7ac3cc81aa"
+  }
+}

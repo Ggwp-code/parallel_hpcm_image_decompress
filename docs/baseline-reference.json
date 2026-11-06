@@ -1,0 +1,14 @@
+{
+  "description": "Unmodified first HPCM baseline; preserve these files and artifacts.",
+  "sha256": {
+    "hpcm_bench/baseline.py": "7364b55d01ac79d7cefcd6895b9ea2beeaf05d8f9daf153af2cca4b44a47f1a6",
+    "hpcm_bench/protocol.py": "14c83681441ee15b77bb2ba87c1b0660ab2aad9f658930fabe8707d1c06b1f72",
+    "results/baseline/report.json": "0ecf0e7285ae459ebf220e236ad96aff905ca52e0a546eeac9c5aa927e408a06",
+    "results/baseline/trace.json": "cc55fd4dd50f94418bcc3d0d7c16a5e67dbafc0c7234e4620f93de83e815cb31",
+    "results/baseline/profile.txt": "a15e4ef68452aa23d2f97bdc815cb83ce75f617812c0ac6f716dffefe942b250",
+    "docs/baseline-evidence.md": "fcc20aa278e043ed06c40aabeb8ece71208e9919ac183eea35aff6ac9e349444",
+    "docs/baseline-environment.txt": "cc08ffd34a124f016d39c39b98b15c7fc91eb8d2ef89eeddf9b139d4b808acb6",
+    "docs/baseline-native-build.json": "f3003c044c090edfee2e8bd340c016b1fe97c0856c14820c3e897dc7e0028e15",
+    "docs/artifact-manifest.json": "2c13fdd622d295ae565f9954cac9c146a4dbc3127ea7f8a42192b40027f46880"
+  }
+}

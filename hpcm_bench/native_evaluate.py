@@ -18,6 +18,7 @@ import time
 from .baseline import audit_roundtrip, pad_image
 from .bitstream import unpack_bitstream
 from .evaluate import gpu_state
+from .measurement import comparison_identity, session_state
 from .protocol import native_provenance, sha256_file, summarize_ms
 from .stage_corpus import ROOT, verify_working
 from .stage_study import provenance
@@ -61,6 +62,7 @@ def main():
     if torch.get_num_interop_threads() != 1:
         torch.set_num_interop_threads(1)
     session = CodecSession()
+    identity = comparison_identity(torch)
     model, runtime, digest = session.model, session.runtime, session.checkpoint_sha256
     preparation_ms = session.table_preparation_ms
     initial = provenance(runtime.backend)
@@ -85,7 +87,13 @@ def main():
         snapshot.write_bytes((ROOT / name).read_bytes())
     reference_native = native_provenance({name: Path(sys.modules[f'src.entropy_models.{name}'].__file__)
         for name in ['_CXX', 'unbounded_ans']}, ROOT / '.runtime/hpcm-native/build.json')
-    metadata = {'dataset': args.dataset, 'expected_images': len(items),
+    metadata = {**identity, 'session_started': session_state(),
+                'checkpoint_sha256': digest,
+                'timing_protocol': {'backends': NAMES, 'warmup_per_backend': 10,
+                    'rounds': 6, 'samples_per_round': 5, 'order': 'rotating',
+                    'timer': 'perf_counter_ns', 'synchronization': 'cuda-before-and-after',
+                    'scope': 'synchronized public CodecSession.decode including container parsing, operation gate and backend dispatch; file I/O, encoding, auditing and setup excluded'},
+                'dataset': args.dataset, 'expected_images': len(items),
                 'lookup': lookup, 'selection_study_sha256': study_digest,
                 'source_revision': revision, 'decoder_entrypoint': 'hpcm_codec.CodecSession.decode',
                 'session_setup_ms': session.setup_ms,
@@ -173,6 +181,11 @@ def main():
                 name: statistics.geometric_mean(row['variants']['upstream']['median_ms'] / row['variants'][name]['median_ms'] for row in rows) for name in NAMES},
                 'overlap_speedup_vs_native_serial': statistics.geometric_mean(row['variants']['native-serial']['median_ms'] / row['variants']['native-overlap']['median_ms'] for row in rows)}
     verify_working()
+    if comparison_identity(torch) != identity or sha256_file(session.paths.checkpoint) != digest:
+        raise RuntimeError('Measurement environment or checkpoint changed during run')
+    if any(sha256_file(ROOT / path) != manifest_hashes[name] for name, path in [
+            ('kodak', 'docs/kodak-manifest.json'), ('clic', 'docs/clic2020-native-manifest.json')]):
+        raise RuntimeError('Photograph manifest changed during run')
     if initial != provenance(runtime.backend) or any(sha256_file(ROOT / name) != value for name, value in implementation.items()):
         raise RuntimeError('Implementation changed during run')
     if reference_native != native_provenance({name: Path(sys.modules[f'src.entropy_models.{name}'].__file__)
@@ -181,6 +194,7 @@ def main():
     if args.study and sha256_file(args.study) != study_digest:
         raise RuntimeError('Selection study changed during measurement')
     report = {**metadata,
+              'session_finished': session_state(),
               'scope': 'synchronized public CodecSession.decode including container parsing, operation gate and backend dispatch; file I/O, encoding, auditing and setup excluded',
               'summary': summary, 'separate_profiles': {}, 'images': records}
     (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')

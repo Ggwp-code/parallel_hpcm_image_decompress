@@ -11,9 +11,9 @@ from .stage_corpus import load_native
 
 
 class NativeRuntime:
-    def __init__(self, model, lookup='lut'):
+    def __init__(self, model, lookup='lut', *, backend=None):
         self.model = model
-        self.backend = load_native()
+        self.backend = load_native() if backend is None else backend
         self.lookup = lookup
         self.buffers = {}
         self.tables = {}

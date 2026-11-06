@@ -10,6 +10,10 @@ Build on HPCM-Base to investigate CPU/GPU execution overlap while preserving its
 
 Start with [the reviewed baseline](docs/PROJECT_BASELINE.md) and [the next integration contract](docs/NEXT_INTEGRATION.md). The next step is a shared file-to-file codec path around the validated components. Baseline preparation changes documentation and revision/evidence packaging only; implementation has not started.
 
+## Ordinary file codec
+
+The shared codec integration is available through `hpcm-codec` after an editable install. See [codec usage](docs/CODEC_USAGE.md) for file-to-file commands, explicit backends and timing semantics. It reuses the existing fixed-model codec; it does not introduce a new compression method.
+
 ## Setup
 
 Run commands from this project directory on Linux with a working NVIDIA driver and a C++ compiler. The baseline uses Python 3.10 and PyTorch 2.5.1 CUDA 12.4. This modern runtime differs from the paper's original environment; exact codec checks are required before comparisons.

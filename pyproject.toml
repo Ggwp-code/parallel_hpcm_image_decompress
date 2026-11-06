@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hpcm-codec"
+version = "0.1.0"
+description = "Fixed-model HPCM file codec and measured decoder controls"
+requires-python = ">=3.10"
+dependencies = ["torch==2.5.1", "numpy==1.26.4", "scipy==1.14.1", "Pillow==11.0.0", "einops==0.8.1"]
+
+[project.scripts]
+hpcm-codec = "hpcm_codec.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["hpcm_codec*", "hpcm_bench*"]

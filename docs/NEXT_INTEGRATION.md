@@ -1,10 +1,10 @@
-# Next integration contract — prepared, implementation not started
+# Next integration contract — implementation authorized
 
 ## Goal
 
 Turn the existing validated decoder components into one usable local file-to-file codec path. The same path must serve ordinary usage, regression checks and performance evaluation. This integration promotes existing behavior; it does not claim a new research method.
 
-The user explicitly requested baseline preparation without coding. This document is the reviewable next scope, not authorization to start implementation in this turn.
+The baseline-only preparation is complete and recorded as b556b99. The user subsequently authorized starting this contract. Implementation progress is tracked in docs/superpowers/plans/2026-11-06-shared-codec-progress.md.
 
 ## Sequence and alternatives
 

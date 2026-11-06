@@ -53,9 +53,9 @@
 ## Task 3: Release proof and review
 
 - [x] Run all unit guards and the complete required real-photograph suite. Record exact commands and actual outcomes.
-- [ ] Run new full Kodak and native CLIC sessions on the integrated runtime, 10 warm-ups and 30 timed decodes per control per photo with exact checks. Preserve raw evidence and interrupted-run limitations.
-- [ ] Perform one fresh-context review of the whole change, fix material issues with regressions, then run only checks justified by changes.
-- [ ] Record evidence, source commits, CLI usage and remaining research limits. No remote push or new novelty claim.
+- [x] Run new full Kodak and native CLIC sessions on the integrated runtime, 10 warm-ups and 30 timed decodes per control per photo with exact checks. Preserve raw evidence and interrupted-run limitations.
+- [x] Perform one fresh-context review of the whole change, fix material issues with regressions, then run only checks justified by changes.
+- [x] Record evidence, source commits, CLI usage and remaining research limits. No remote push or new novelty claim.
 
 ## Execution ledger and rulings
 

@@ -1,10 +1,10 @@
-# Next integration contract — implementation authorized
+# Shared codec integration contract — implemented
 
 ## Goal
 
 Turn the existing validated decoder components into one usable local file-to-file codec path. The same path must serve ordinary usage, regression checks and performance evaluation. This integration promotes existing behavior; it does not claim a new research method.
 
-The baseline-only preparation is complete and recorded as b556b99. The user subsequently authorized starting this contract. Implementation progress is tracked in docs/superpowers/plans/2026-11-06-shared-codec-progress.md.
+The baseline-only preparation is complete and recorded as b556b99. The user subsequently authorized starting this contract. The shared runtime, file commands, validation, restoration and evaluation are implemented. Evidence is in docs/shared-codec-evidence.md and progress in docs/superpowers/plans/2026-11-06-shared-codec-progress.md. The GPU research candidate remains a future scope.
 
 ## Sequence and alternatives
 

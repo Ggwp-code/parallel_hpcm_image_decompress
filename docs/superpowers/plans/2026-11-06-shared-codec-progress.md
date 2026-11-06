@@ -42,3 +42,22 @@
 - Final post-fix suite passed: 28 unit checks and all 20 required real-photograph integration groups, 205.837 seconds, no skips. This supersedes the earlier pre-fix 19-group run.
 - Fixture verification confirms all 334 archived files and both preserved source/result manifests unchanged.
 - Task 2: complete, ready to record. Task 3 release measurements are next; the evaluator requires committed runtime source before clean timing.
+
+## Task 3: release measurements
+
+- Task 2 committed as 62049c7. Runtime source is now committed and the working tree was clean before measurement.
+- Full integrated Kodak run started: session 72001, `results/shared-codec-kodak-v1`, 24 photos, three backends, 10 warm-ups and 30 clean exact-checked decodes per photo/backend. Historical v3 is recorded only as the binary-selection identity.
+- No code changes should occur while release measurement guards are active. Progress/evidence documentation may be updated without changing runtime bytes.
+
+- Integrated Kodak session 72001 completed. All 2160 timed outputs exact; final source/native guards and full metadata/snapshot/file/raw-sample analysis passed. Source revision 62049c7. Held-out overlap speedup 1.050395×, latency reduction 4.797677%; native serial speedup 1.042224×.
+- Full native CLIC run started in session 30629, `results/shared-codec-clic-v1`. Same source/runtime and three controls, all eight preselected native images. No runtime source edits during measurement.
+- Functional/revision evidence documented in `docs/shared-codec-evidence.md`; CLIC result intentionally pending until completion.
+
+- Integrated native CLIC session 30629 completed: all eight selected native images and 720 exact timed outputs. Final source/native guards and metadata/snapshot/file/raw-sample analysis passed. Held-out native-overlap speedup 1.047115× (4.499503% lower latency); native serial 1.037877×.
+- Both complete integrated datasets total 2880 exact measured outputs on source revision 62049c7. These retain the foundation's modest relative benefit while providing one usable shared runtime, not a new algorithmic result.
+- Installed hpcm-codec invoked normally from /tmp produced artifacts/examples/shared-codec/kodim01.png. Its saved pixels and compressed bytes match preserved original outputs. Actual cold setup/first-decode costs are disclosed separately from warmed benchmark numbers.
+- Task 3: functional checks, full measured sessions and independent review complete. Source code remained fixed throughout timing. Remaining work in this turn is recording the evidence inventory and documentation revision.
+
+- Task 3: complete. Both reports and all 2880 timed outputs are verified, installed CLI example matches preserved output, and a 104-file evidence archive is digest-verified. Registry: docs/revisions/2026-11-06-shared-codec.json.
+- Ruling: keep feat/shared-codec-runtime as the local reviewed implementation branch; do not merge/publish an unrequested remote change. The baseline tag/main remains preserved. The final documentation/evidence commit does not alter runtime bytes measured at 62049c7.
+- Work outstanding belongs to future research: independent-session/device generalization and a distinct GPU optimization method. No such result is claimed by this integration.

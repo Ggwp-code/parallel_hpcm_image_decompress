@@ -12,7 +12,7 @@ Start with [the reviewed baseline](docs/PROJECT_BASELINE.md) and [the next integ
 
 ## Ordinary file codec
 
-The shared codec integration is available through `hpcm-codec` after an editable install. See [codec usage](docs/CODEC_USAGE.md) for file-to-file commands, explicit backends and timing semantics. It reuses the existing fixed-model codec; it does not introduce a new compression method.
+The shared codec integration is available through `hpcm-codec` after an editable install. Its implementation revisions, complete real-photo sessions, actual CLI example and timing limits are recorded in [shared codec evidence](docs/shared-codec-evidence.md). See [codec usage](docs/CODEC_USAGE.md) for file-to-file commands, explicit backends and timing semantics. It reuses the existing fixed-model codec; it does not introduce a new compression method.
 
 ## Setup
 

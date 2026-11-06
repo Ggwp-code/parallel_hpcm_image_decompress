@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import unittest
 import tempfile
+import shutil
 
 from hpcm_bench.native_analysis import validate_record, verify_run_metadata
 
@@ -34,6 +35,20 @@ class NativeMeasurementGuards(unittest.TestCase):
             (run / 'source-snapshot').symlink_to(source / 'source-snapshot', target_is_directory=True)
             with self.assertRaisesRegex(ValueError, 'snapshot'):
                 verify_run_metadata(run)
+
+    def test_actual_sources_can_be_verified_in_namespaced_snapshot_layout(self):
+        source = ROOT / 'results/native-clic-v1'
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            metadata = json.loads((source / 'run.json').read_text())
+            (run / 'run.json').write_text(json.dumps(metadata))
+            for name in metadata['implementation_sha256']:
+                target = run / 'source-snapshot' / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source / 'source-snapshot' / Path(name).name, target)
+            actual = verify_run_metadata(run)
+            self.assertTrue(actual['metadata_verified'])
+            self.assertFalse(actual['verified_final_report'])
 
     def test_partial_run_has_no_verified_final_provenance(self):
         self.assertFalse(verify_run_metadata(RUN)['verified_final_report'])

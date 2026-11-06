@@ -66,9 +66,11 @@ def verify_run_metadata(run):
     if not implementation:
         raise ValueError('Missing implementation identity')
     for name, digest in implementation.items():
-        if Path(name).parent.as_posix() != 'hpcm_bench':
+        if Path(name).parent.as_posix() not in ['hpcm_bench', 'hpcm_codec']:
             raise ValueError('Unexpected source snapshot path')
-        snapshot = run / 'source-snapshot' / Path(name).name
+        snapshot = run / 'source-snapshot' / name
+        if not snapshot.is_file() and Path(name).parent.as_posix() == 'hpcm_bench':
+            snapshot = run / 'source-snapshot' / Path(name).name  # Historical single-package layout.
         if not snapshot.is_file() or sha256_file(snapshot) != digest:
             raise ValueError('Source snapshot differs from run metadata')
     if not report_path.is_file():
@@ -113,7 +115,7 @@ def analyze(run, dataset):
         summaries[split] = {'images': len(rows), 'speedup_vs_upstream': speedups,
             'latency_reduction_percent_vs_upstream': {name: 100 * (1 - 1 / speedup) for name, speedup in speedups.items()},
             'overlap_speedup_vs_native_serial': statistics.geometric_mean(row['variants']['native-serial']['median_ms'] / row['variants']['native-overlap']['median_ms'] for row in rows)}
-    snapshots = {path.name: sha256_file(path) for path in sorted((run / 'source-snapshot').glob('*.py'))}
+    snapshots = {str(path.relative_to(run / 'source-snapshot')): sha256_file(path) for path in sorted((run / 'source-snapshot').rglob('*.py'))}
     return {'dataset': dataset, 'source_run': str(run), 'source_run_completed': state['verified_final_report'],
             'final_provenance_guard_executed': state['verified_final_report'],
             'run_metadata_verified': state['metadata_verified'],

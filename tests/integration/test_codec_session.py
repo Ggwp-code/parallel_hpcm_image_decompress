@@ -15,7 +15,7 @@ from PIL import Image
 import torch
 
 from hpcm_bench.baseline import crop_image, load_model
-from hpcm_bench.bitstream import unpack_bitstream
+from hpcm_bench.bitstream import pack_bitstream, unpack_bitstream
 from hpcm_bench.stage_corpus import ROOT, verify_working
 from hpcm_bench.validation import assert_evidence, decode_evidence
 
@@ -35,6 +35,23 @@ class PublicCodecProcessTests(unittest.TestCase):
         torch.set_num_threads(1)
         if torch.get_num_interop_threads() != 1:
             torch.set_num_interop_threads(1)
+
+    def test_checksum_valid_truncated_entropy_is_rejected_by_upstream(self):
+        original = unpack_bitstream((ROOT / 'results/overlap-kodak-v1/files/kodim01.hpcm').read_bytes(), DIGEST)
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            for length in [1, 8]:
+                with self.subTest(truncated_main_bytes=length):
+                    damaged = dict(original, strings=[original['strings'][0][:length], original['strings'][1]])
+                    path, output = work / f'bad-{length}.hpcm', work / f'bad-{length}.png'
+                    path.write_bytes(pack_bitstream(damaged, original['original_hw'], original['padded_hw'], DIGEST))
+                    child = subprocess.run([sys.executable, '-m', 'hpcm_codec', 'decode', str(path), str(output),
+                                            '--backend', 'upstream', *arguments()], cwd=work,
+                                           env={**os.environ, 'PYTHONPATH': str(ROOT)},
+                                           capture_output=True, text=True, timeout=60)
+                    self.assertEqual(child.returncode, 2, child.stderr)
+                    self.assertIn('rANS', child.stderr)
+                    self.assertFalse(output.exists())
 
     def test_fresh_process_decodes_external_odd_jpeg_without_experiment_tree(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -151,7 +168,8 @@ class PublicCodecSessionTests(unittest.TestCase):
         from hpcm_codec import CodecSession
         with tempfile.TemporaryDirectory() as directory:
             bad = Path(directory) / 'wrong.pth.tar'
-            bad.write_bytes(CHECKPOINT.read_bytes()[:1024])
+            with CHECKPOINT.open('rb') as stream:
+                bad.write_bytes(stream.read(1024))
             with self.assertRaisesRegex(ValueError, 'checkpoint'):
                 CodecSession(replace(self.session.paths, checkpoint=bad))
         blob = (ROOT / 'results/overlap-kodak-v1/files/kodim01.hpcm').read_bytes()

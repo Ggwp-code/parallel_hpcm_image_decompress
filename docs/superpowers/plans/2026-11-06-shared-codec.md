@@ -33,10 +33,10 @@
 
 **Interfaces:** `CodecPaths` carries upstream/checkpoint/reference_native/stage_native paths. `CodecSession(paths=None, backend='native-overlap')` prepares the fixed model and binary tables. `encode_file(source, output)` saves a container and returns metadata. `decode(blob, backend=None, audit=False)` returns an image result with optional actual evidence. `decode_file(source, output, backend=None)` saves PNG and returns operation/decode timings. CLI: `hpcm-codec encode|decode INPUT OUTPUT` with optional artifact paths/backend.
 
-- [ ] Write actual-file tests first: 32-photo parity through the session, external odd JPEG, fresh minimal-package CLI decode, corruption/checkpoint rejection, no overwrite and real failure restoration. Observe failure because the public path is absent.
-- [ ] Implement the shared session with explicit digest/config, binary backend injection, safe exclusive outputs and serialized scoped native/overlap use. Reuse preserved helpers, not a second codec.
-- [ ] Add editable CLI packaging; run the new real-file integration tests and existing focused guards. Verify executable outside repository.
-- [ ] Commit the usable codec behavior and its tests as one feature revision.
+- [x] Write actual-file tests first: 32-photo parity through the session, external odd JPEG, fresh minimal-package CLI decode, corruption/checkpoint rejection, no overwrite and real failure restoration. Observe failure because the public path is absent.
+- [x] Implement the shared session with explicit digest/config, binary backend injection, safe exclusive outputs and serialized scoped native/overlap use. Reuse preserved helpers, not a second codec.
+- [x] Add editable CLI packaging; run the new real-file integration tests and existing focused guards. Verify executable outside repository.
+- [x] Commit the usable codec behavior and its tests as one feature revision.
 
 ## Task 2: Declared artifacts and shared evaluation
 
@@ -44,15 +44,15 @@
 
 **Interfaces:** restore script consumes the tracked foundation inventory and SHA-verified local evidence archive, restores missing exact files, refuses differing existing files/symlink escapes, and supports verify-only. Evaluator consumes `CodecSession.decode` and `encode_file`, includes parsing/dispatch in timers, retains three controls/rotated rounds, saves early provenance and source snapshots of both packages.
 
-- [ ] Write and observe failing archive restoration/no-overwrite checks against the actual saved bundle.
-- [ ] Implement restoration and document prerequisites; do not restore source over current revisions.
-- [ ] Adapt evaluation to invoke the public codec API for audits, encoding and every measured decode. Select binary explicitly; retain optional historical selection-study identity without requiring a study for ordinary usage.
-- [ ] Verify report analysis accepts namespaced source snapshots while preserving historical snapshot validation.
-- [ ] Commit the evaluator/fixture integration as a focused revision.
+- [x] Write and observe failing archive restoration/no-overwrite checks against the actual saved bundle.
+- [x] Implement restoration and document prerequisites; do not restore source over current revisions.
+- [x] Adapt evaluation to invoke the public codec API for audits, encoding and every measured decode. Select binary explicitly; retain optional historical selection-study identity without requiring a study for ordinary usage.
+- [x] Verify report analysis accepts namespaced source snapshots while preserving historical snapshot validation.
+- [x] Commit the evaluator/fixture integration as a focused revision.
 
 ## Task 3: Release proof and review
 
-- [ ] Run all unit guards and the complete required real-photograph suite. Record exact commands and actual outcomes.
+- [x] Run all unit guards and the complete required real-photograph suite. Record exact commands and actual outcomes.
 - [ ] Run new full Kodak and native CLIC sessions on the integrated runtime, 10 warm-ups and 30 timed decodes per control per photo with exact checks. Preserve raw evidence and interrupted-run limitations.
 - [ ] Perform one fresh-context review of the whole change, fix material issues with regressions, then run only checks justified by changes.
 - [ ] Record evidence, source commits, CLI usage and remaining research limits. No remote push or new novelty claim.

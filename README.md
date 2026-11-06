@@ -8,7 +8,7 @@ Build on HPCM-Base to investigate CPU/GPU execution overlap while preserving its
 
 ## Current project checkpoint
 
-Start with [the reviewed baseline](docs/PROJECT_BASELINE.md) and [the next integration contract](docs/NEXT_INTEGRATION.md). The next step is a shared file-to-file codec path around the validated components. Baseline preparation changes documentation and revision/evidence packaging only; implementation has not started.
+Start with [the reviewed baseline](docs/PROJECT_BASELINE.md) and [the next integration contract](docs/NEXT_INTEGRATION.md). The shared file-to-file codec is implemented in hpcm_codec; the evaluation adapter uses its runtime. The baseline snapshot remains preserved, and implementation/evidence revisions are tracked separately.
 
 ## Ordinary file codec
 
@@ -95,6 +95,8 @@ The downloader records sources, dimensions and hashes in `docs/kodak-manifest.js
 The evaluator compares unchanged `upstream`, matched `deferred-serial` control and `fusion-overlap`. It encodes each real image, saves and reads a checksummed `.hpcm` file, and verifies all 12 symbol/index vectors, main latents and reconstructed tensors. Every measured reconstruction is also checked outside its timer. The research format includes dimensions, checkpoint identity and a header/payload integrity digest; complete-file bitrate includes all 112 header bytes.
 
 Each image/variant receives 10 warm-ups and six rotated rounds of five measured decodes: **30 samples per image/variant, 2160 measured decodes across all 24 photographs**. The runner refuses smoke-sized repeat counts and existing output directories. It saves compressed files, decoded PNGs, per-image JSON, raw round samples, paired control ratios, CSV comparison and a separate CPU/CUDA trace. Development and reporting summaries remain separate. No positive speedup is assumed.
+
+Use `python3 scripts/restore_baseline.py --verify-only` to check the declared local evidence prerequisites; see [fixture restoration](docs/CODEC_USAGE.md#restore-research-fixtures-explicitly).
 
 Original baseline source and measurement artifacts are protected by `docs/baseline-reference.json`; new evaluation never writes to `results/baseline/`. The checkpoint must match the original baseline's recorded hash. Do not run the original baseline command with the historical output path if you intend to preserve those results.
 

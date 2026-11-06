@@ -106,14 +106,14 @@ class CodecSession:
         torch.set_num_threads(1)
         self.runtime = None
         self.table_preparation_ms = 0.0
+        self._verified_upstream_blob = None
         with _operation():
             for name in ['_CXX', 'unbounded_ans']:
                 loaded = sys.modules.get(f'src.entropy_models.{name}')
                 if loaded is not None and Path(loaded.__file__).resolve().parent != self.paths.native.resolve():
                     raise RuntimeError('A different reference native binary is already loaded')
             self.model = load_model(self.paths.upstream, self.paths.checkpoint, self.paths.native)
-            if self.backend != 'upstream':
-                self._prepare_native()
+            self._prepare_native()
             torch.cuda.synchronize()
         self.setup_ms = (time.perf_counter_ns() - start) / 1_000_000
 
@@ -127,10 +127,17 @@ class CodecSession:
 
     def decode(self, blob, *, backend=None, audit=False):
         name = _backend(self.backend if backend is None else backend)
+        blob = bytes(blob)
         encoded = unpack_bitstream(blob, self.checkpoint_sha256)
         with _operation(), torch.inference_mode():
-            if name != 'upstream':
-                self._prepare_native()
+            # The preserved reference coder has unbounded reads. Validate a new
+            # immutable file through the bounded native decoder before letting
+            # it reach that coder. Cache one successful file identity, never its
+            # decoded image: repeated upstream calls still perform full decoding.
+            if name == 'upstream' and blob != self._verified_upstream_blob:
+                with native_backend(self.model, self.runtime):
+                    self.model.decompress(encoded['strings'], encoded['shape'])
+                self._verified_upstream_blob = blob
             native = native_backend(self.model, self.runtime) if name != 'upstream' else nullcontext()
             overlap = decoder_variant(self.model, 'fusion-overlap') if name == 'native-overlap' else nullcontext()
             with native, overlap:

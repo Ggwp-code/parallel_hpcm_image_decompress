@@ -1,0 +1,11 @@
+# Use only the isolated overlay documented in docs/research-environment.md.
+# The inherited baseline supplies these exact packages; never upgrade them.
+torch==2.5.1+cu124
+numpy==1.26.4
+compressai==1.2.8
+pytorch-msssim==1.0.0
+torchvision==0.20.1+cu124
+torch-tensorrt==2.5.0+cu124
+tensorrt-cu12==10.3.0
+tensorrt-cu12-bindings==10.3.0
+tensorrt-cu12-libs==10.3.0

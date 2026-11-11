@@ -56,6 +56,20 @@ The three raw directories are `results/selective-synthesis-kodak-dev-20261111-s1
 | `selective-synthesis-kodak-dev-20261111-s2` | `9769bd9792248d6d70f1ed3a8c5498bd908dd644554e9c5e360d93a6e2815749` | 33.9683% |
 | `selective-synthesis-kodak-dev-20261111-s3` | `8719626d2caf31b8eb6d4e37ebcb25eec877559f786ed176857ad4e3077ebc9e` | 33.9687% |
 
+## Tuned FP32 control (added 2026-11-11, weakens the result above)
+
+The 33.97% figure compares FP16 synthesis with FP32 synthesis in the default memory layout. A channels-last FP32 copy of `g_s`, with every entropy path unchanged, recovers most of that gain. Three fresh processes, same six development photographs, complete decode, 60 timed samples per variant per image in 12 rotating rounds, same-session upstream/native-serial/native-overlap controls, exact symbols/indices/latents for every variant:
+
+| Variant | Median reduction vs native overlap | Process range | Max pixel change (8-bit levels) | Worst PSNR change |
+| --- | ---: | ---: | ---: | ---: |
+| FP32 synthesis, channels-last | 28.0508% | 28.0146–28.0954% | 0.244 | -0.000257 dB |
+| FP16 synthesis, default layout | 34.0001% | 33.9926–34.0453% | 0.459 | -0.000287 dB |
+| FP16 synthesis, channels-last | 34.0064% | 33.9846–34.0237% | 0.483 | -0.000281 dB |
+
+Against the channels-last FP32 control, FP16 reduces complete decode latency by a median **8.27%** (range 8.2687–8.3044%; FP16 channels-last 8.30%, range 8.1902–8.3237%). That is below the 15% gate when the gate is judged against a tuned control. Channels-last FP32 output is not bit-identical to default FP32 output either, so it is also a reconstruction-changing variant. Isolated synthesis in three further processes: FP32 70.3–70.9 ms, FP32 channels-last 22.5–22.8 ms, FP16 13.0–13.1 ms; cuDNN autotuning adds about 0.5 ms.
+
+Scope is unchanged: six development images, one checkpoint, one GPU; not reporting-set evidence. Scripts: `scripts/probe_decode_channels_last.py`, `scripts/probe_synthesis_tuned_fp32.py`. Raw: `results/decode-channels-last-kodak-dev-20261111-s1..s3` and `results/synthesis-tuned-fp32-kodak-dev-20261111-s3..s5`; `-s1` and `-s2` of the latter were interrupted, are marked `aborted.json` and are excluded.
+
 ## Limits and next evaluation
 
 This passes the cheap hypothesis test. It does not establish that selective optimization beats channels-last, `torch.compile` or TensorRT, and the entropy/synthesis separation itself is not established as novel. See [the formal boundary, prior-art notes and evaluation protocol](selective-exactness-protocol.md).

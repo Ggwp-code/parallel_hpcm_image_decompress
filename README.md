@@ -1,6 +1,6 @@
 # Dependency-Aware Parallel Decoding for Hierarchical Learned Image Compression
 
-Build on HPCM-Base to investigate CPU/GPU execution overlap while preserving its trained dependencies. The unchanged real-bitstream baseline and exact correctness checks are preserved. The first overlap experiment showed a modest 1.02013× reporting-set speedup. Strong native controls now show 4.72% lower held-out native-resolution CLIC decode latency in one session. Current evidence redirects the next investigation toward GPU context-prior and synthesis work; see the full-model evidence for limits.
+Build on HPCM-Base to investigate CPU/GPU execution while preserving its trained dependencies and original real-bitstream baseline. Three validated sessions show median reporting latency reductions of 5.01% on Kodak and 4.58% on the fixed eight-image CLIC selection versus upstream; the incremental gains over native serial are 0.80% and 1.01%. This is a limited engineering result on one checkpoint and laptop GPU; see [the repeated evidence](docs/exact-gpu-evidence.md). The next development experiment tests [selective exactness](docs/selective-exactness-protocol.md): preserve entropy decoding while measuring the latency and quality effects of reduced-precision terminal synthesis.
 
 - [Project design](docs/superpowers/specs/2026-11-06-neural-compression-design.md)
 - [First implementation plan](docs/superpowers/plans/2026-11-06-hpcm-baseline.md)

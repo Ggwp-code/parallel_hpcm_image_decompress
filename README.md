@@ -2,6 +2,8 @@
 
 Build on HPCM-Base to investigate CPU/GPU execution while preserving its trained dependencies and original real-bitstream baseline. Three validated sessions show median reporting latency reductions of 5.01% on Kodak and 4.58% on the fixed eight-image CLIC selection versus upstream; the incremental gains over native serial are 0.80% and 1.01%. This is a limited engineering result on one checkpoint and laptop GPU; see [the repeated evidence](docs/exact-gpu-evidence.md). The next development experiment tests [selective exactness](docs/selective-exactness-protocol.md): preserve entropy decoding while measuring the latency and quality effects of reduced-precision terminal synthesis.
 
+The [development-only FP16 synthesis probe](docs/selective-exactness-evidence.md) passes its 15% gate: three fresh processes on the six Kodak development images show 33.97% median lower total decode latency versus native overlap, with a worst source-image PSNR loss of 0.000287 dB. Entropy symbols, table indices and latents remain exact; reconstructed pixels differ. This is one checkpoint and GPU, with no full-dataset performance, BD-rate, cross-device or generic-optimizer superiority claim. The public codec remains unchanged.
+
 - [Project design](docs/superpowers/specs/2026-11-06-neural-compression-design.md)
 - [First implementation plan](docs/superpowers/plans/2026-11-06-hpcm-baseline.md)
 - [Progress and decisions](docs/superpowers/plans/2026-11-06-hpcm-baseline-progress.md)

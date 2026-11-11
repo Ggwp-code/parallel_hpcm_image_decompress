@@ -1,6 +1,6 @@
 # Selective exactness: hypothesis and evaluation boundary
 
-Status: development experiment prepared; no selective-exactness performance result yet.
+Status: the development gate passed in three fresh processes; see [the measured evidence](selective-exactness-evidence.md). The broader research evaluation below remains pending.
 
 ## The claim to test
 
@@ -47,7 +47,7 @@ If the gate passes, perturb actual synthesis outputs during full-manifest real-f
 2. Add a genuinely different family (a hyperprior/Cheng-style CompressAI model is a candidate), using actual saved bitstreams and native entropy coding. HPCM-Large alone is not the required second family. Choose and freeze a supported release/checkpoint inventory before measurements.
 3. Use all 24 Kodak images, the full CLIC professional validation corpus, and the full declared Tecnick set at native resolution. The current CLIC evaluator intentionally uses only eight selected images; it must never be relabeled as the full corpus. Keep development and reporting records distinct and disclose earlier reporting exposure. Account for padding/cropping in both latency and pixel counts.
 4. For every rate, record actual payload and container bits per original pixel and source-image PSNR; additionally evaluate MS-SSIM for the appropriate checkpoints. Generate RD curves and BD-rate over the common quality interval, stating interpolation and aggregation. Identical file sizes do not imply zero BD-rate when distortion changes. One checkpoint cannot establish BD-rate. Separate MSE and MS-SSIM model series.
-5. Repeat same-session rotated comparisons on the RTX 3070 Laptop GPU and an available faster desktop GPU. Record UUID, clocks/power observations, CPU, runtime, precision flags and peak memory. Measure the CPU entropy share again; do not infer stream-allocation headroom from the GPU name. A second device/host has not been provided.
+5. Repeat same-session rotated comparisons on the RTX 3070 Laptop GPU and an available faster desktop GPU. Record UUID, clocks/power observations, CPU, runtime, precision flags and peak memory. Measure the CPU entropy share again; do not infer stream-allocation headroom from the GPU name. The user confirmed that no second device/host is available at present; this requirement remains pending.
 6. Compare eager, channels-last, `torch.compile`, and TensorRT using equivalent tuning budgets and precision settings, plus selective versions. Attempt the complete decoder entrypoint; report graph breaks, unsupported CPU/native entropy operations, fallback coverage, compilation cost and steady-state timing. TensorRT neural partitions with the original CPU entropy coder are a practical baseline and must be labeled as such. Do not claim a complete TensorRT conversion when only `g_s` is converted. Require original-stream entropy correctness before assigning a baseline a valid speedup. Record whole-decoder failures as failures; also compare the strongest working configuration to avoid a straw-man baseline. Separate encoder-matched re-encoding experiments from unchanged-stream comparisons.
 
 ## Prior-art caution

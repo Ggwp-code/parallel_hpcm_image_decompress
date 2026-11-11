@@ -12,11 +12,13 @@
       "metric": "mse",
       "lambda": "0.0018",
       "path": "checkpoints/research-hpcm/hpcm-base-mse-0.0018.pth.tar",
-      "sha256": null,
+      "sha256": "dc7a6c0f4b93f2294df1ce5fc49a21ab5d8107b91c14e0ee819a9f8dbbb30964",
       "source_url": "https://drive.google.com/file/d/1nIoANbXzBNE0S_VoLo9ZDHU50lPMmeBP/view?usp=drive_link",
-      "status": "missing",
+      "status": "ready",
       "scope": "core",
-      "error": "/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-base-mse-0.0018.pth.tar"
+      "bytes": 274072529,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-base-ms-ssim-2.4",
@@ -101,11 +103,13 @@
       "metric": "mse",
       "lambda": "0.013",
       "path": "checkpoints/research-hpcm/hpcm-base-mse-0.013.pth.tar",
-      "sha256": null,
+      "sha256": "e5482944f70d7ed75109f291ac0af782670c513733acda97f813ffef7fca247d",
       "source_url": "https://drive.google.com/file/d/1Snq7vkWQdApzCe-gK_V-WuRyMHQRL443/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1Snq7vkWQdApzCe-gK_V-WuRyMHQRL443/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-base-mse-0.013.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 274072529,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-base-ms-ssim-16.64",
@@ -189,11 +193,13 @@
       "metric": "mse",
       "lambda": "0.0018",
       "path": "checkpoints/research-hpcm/hpcm-large-mse-0.0018.pth.tar",
-      "sha256": null,
+      "sha256": "eee10ea6aec63f91cab1595e62b0662df6d1081ae0edb617dd5f01ac2b9da7b5",
       "source_url": "https://drive.google.com/file/d/1E1DUaPsIrfNPwfk4qD-630hhxx5n_BJ4/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1E1DUaPsIrfNPwfk4qD-630hhxx5n_BJ4/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-large-mse-0.0018.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-ms-ssim-2.4",
@@ -217,10 +223,13 @@
       "metric": "mse",
       "lambda": "0.0035",
       "path": "checkpoints/research-hpcm/hpcm-large-mse-0.0035.pth.tar",
-      "sha256": null,
+      "sha256": "eb7308ab6e2de2b5d4e6b047b53fd49296289354e42bce0a9c5cbb2419994f67",
       "source_url": "https://drive.google.com/file/d/15yDUVvEBn-7dMA9SBIQ2w28LJXBGntQo/view?usp=drive_link",
-      "status": "missing",
-      "scope": "core"
+      "status": "ready",
+      "scope": "core",
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-ms-ssim-4.58",
@@ -274,10 +283,13 @@
       "metric": "mse",
       "lambda": "0.013",
       "path": "checkpoints/research-hpcm/hpcm-large-mse-0.013.pth.tar",
-      "sha256": null,
+      "sha256": "3ca8fbdf3413176307f40b4029cdd731c20447f2d8e08ab327be87b814068a00",
       "source_url": "https://drive.google.com/file/d/1L19zjwOpbbFPw0FxnyVLcHATxCaorjUV/view?usp=drive_link",
-      "status": "missing",
-      "scope": "core"
+      "status": "ready",
+      "scope": "core",
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-ms-ssim-16.64",
@@ -286,11 +298,13 @@
       "metric": "ms-ssim",
       "lambda": "16.64",
       "path": "checkpoints/research-hpcm/hpcm-large-ms-ssim-16.64.pth.tar",
-      "sha256": null,
+      "sha256": "2dc6dc8543c29bf3f272bf81dbf50b66305752b43812953b6fc7d4862b4b42b5",
       "source_url": "https://drive.google.com/file/d/1sKnWry4LIZPawwv08TH3l_41giUuElCx/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1sKnWry4LIZPawwv08TH3l_41giUuElCx/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-large-ms-ssim-16.64.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-mse-0.025",
@@ -299,11 +313,13 @@
       "metric": "mse",
       "lambda": "0.025",
       "path": "checkpoints/research-hpcm/hpcm-large-mse-0.025.pth.tar",
-      "sha256": null,
+      "sha256": "4607f7d8010490a42b5e320b8fbcceee6bacdf8f6b5ec422403ba670a7bb75c7",
       "source_url": "https://drive.google.com/file/d/1oh8OwCLc8PEVMW1fc9LoC7G4385kHU5D/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1oh8OwCLc8PEVMW1fc9LoC7G4385kHU5D/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-large-mse-0.025.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-ms-ssim-31.73",
@@ -312,11 +328,13 @@
       "metric": "ms-ssim",
       "lambda": "31.73",
       "path": "checkpoints/research-hpcm/hpcm-large-ms-ssim-31.73.pth.tar",
-      "sha256": null,
+      "sha256": "07286472fc9ac613b7ec1b8260d251aee6f3870d9479b7fc5306d9ab2306f3fa",
       "source_url": "https://drive.google.com/file/d/1rR0vFbQ2fOT7EgJbYg5f0OdiIT5jbPPu/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1rR0vFbQ2fOT7EgJbYg5f0OdiIT5jbPPu/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-large-ms-ssim-31.73.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-mse-0.0483",
@@ -325,11 +343,13 @@
       "metric": "mse",
       "lambda": "0.0483",
       "path": "checkpoints/research-hpcm/hpcm-large-mse-0.0483.pth.tar",
-      "sha256": null,
+      "sha256": "ca6ebaf6cc607146ea88b53746ac6ca0fbc594907c6171d2c13a2403330701a9",
       "source_url": "https://drive.google.com/file/d/1VWLPQeDzBZgb1D2mZ9jLzLppXL8gUanH/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1VWLPQeDzBZgb1D2mZ9jLzLppXL8gUanH/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-large-mse-0.0483.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-large-ms-ssim-60.5",
@@ -338,11 +358,13 @@
       "metric": "ms-ssim",
       "lambda": "60.5",
       "path": "checkpoints/research-hpcm/hpcm-large-ms-ssim-60.5.pth.tar",
-      "sha256": null,
+      "sha256": "d8865c71f0a513e7b1819ed2532c4092344eb9023b5c06fab5fbbc505f4ff6e5",
       "source_url": "https://drive.google.com/file/d/1ITR5JEzLjmdHLp20GYzIdwE8eEK2d7ns/view?usp=drive_link",
-      "status": "failed",
+      "status": "ready",
       "scope": "core",
-      "error": "Command '['/home/swl/projects/image_decompression_proj/.venv/bin/python', '-m', 'gdown', '--no-cookies', '--quiet', '--fuzzy', 'https://drive.google.com/file/d/1ITR5JEzLjmdHLp20GYzIdwE8eEK2d7ns/view?usp=drive_link', '-O', '/home/swl/projects/image_decompression_proj/checkpoints/research-hpcm/hpcm-large-ms-ssim-60.5.pth.tar.part']' returned non-zero exit status 1."
+      "bytes": 358948365,
+      "hash_provenance": "locally computed SHA-256",
+      "validation": "PyTorch archive structure and CRC (legacy: weights_only CPU load), SHA-256; model compatibility requires evaluation"
     },
     {
       "id": "hpcm-phi-context-mse-0.013",
@@ -385,6 +407,17 @@
       "manifest_sha256": "4409e352d488a5f518ef8b4bd16bbd7e222d75c961f432e9610c159595602abf",
       "image_count": 41,
       "selection": "all manifest entries, original supplied resolution; no crop or subset"
+    },
+    "tecnick": {
+      "status": "ready",
+      "manifest_path": "data/tecnick-research/manifest.json",
+      "manifest_sha256": "73e9e558a8bdaaf18e608f54bf8afb8d2ede84311739294da289c92d755f6de3",
+      "image_count": 100,
+      "resolution": [
+        1200,
+        1200
+      ],
+      "source_url": "https://downloads.sourceforge.net/project/testimages/OLD/OLD_SAMPLING/testimages.zip"
     }
   }
 }

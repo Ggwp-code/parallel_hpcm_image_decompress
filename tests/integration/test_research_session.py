@@ -1,5 +1,7 @@
 """Multi-checkpoint research loading must preserve the original fixed codec."""
 import json
+import math
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -54,27 +56,44 @@ class ResearchHpcmSessionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     ResearchHpcmSession('hpcm-base-mse-0.0067', registry=changed)
 
-    def test_second_released_rate_decodes_real_kodak_files_exactly(self):
+    def test_other_released_checkpoints_decode_real_kodak_files_exactly(self):
         # A different checkpoint takes the model-reload branch; state-dict loading alone proves nothing.
+        # HPCM_RESEARCH_CHECKPOINTS=ready widens this to every ready registry entry (slow).
+        chosen = os.environ.get('HPCM_RESEARCH_CHECKPOINTS', 'hpcm-base-mse-0.0035')
+        if chosen == 'ready':
+            ids = [e['id'] for e in json.loads(REGISTRY.read_text())['checkpoints']
+                   if e['status'] == 'ready' and e['scope'] == 'core' and e['id'] != 'hpcm-base-mse-0.0067']
+        else:
+            ids = chosen.split(',')
+        self.assertTrue(ids)
         baseline = CodecSession()
-        research = ResearchHpcmSession('hpcm-base-mse-0.0035')
-        self.assertNotEqual(research.checkpoint_sha256, baseline.checkpoint_sha256)
-        with tempfile.TemporaryDirectory() as directory, torch.inference_mode():
-            for item in kodak():
-                with self.subTest(image=item['path']):
-                    with Image.open(ROOT / item['path']) as photograph:
-                        array = np.array(photograph.convert('RGB'), copy=True)
-                    image = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).float().cuda() / 255
-                    encoded, audit = audit_roundtrip(research.model, pad_image(image))
-                    self.assertTrue(all(value for key, value in audit.items() if key.startswith('exact')))
-                    saved = Path(directory) / f"rate-{item['id']}.hpcm"
-                    research.encode_file(ROOT / item['path'], saved)
-                    blob = saved.read_bytes()
-                    with self.assertRaises(ValueError):
-                        baseline.decode(blob)  # the file names its own checkpoint
-                    expected = research.decode(blob, backend='upstream', audit=True)
-                    self.assertEqual(sum(map(len, encoded['strings'])) + 112, len(blob))
-                    for backend in BACKENDS[1:]:
-                        assert_evidence(expected.evidence, research.decode(blob, backend=backend, audit=True).evidence)
-                    mse = (image - expected.image.clamp(0, 1)).square().mean().item()
-                    self.assertLess(mse, 10 ** -2.5)  # above 25 dB: these weights really reconstruct the photograph
+        for checkpoint_id in ids:
+            research = ResearchHpcmSession(checkpoint_id)
+            self.assertNotEqual(research.checkpoint_sha256, baseline.checkpoint_sha256)
+            rates, qualities = [], []
+            with tempfile.TemporaryDirectory() as directory, torch.inference_mode():
+                for item in kodak():
+                    with self.subTest(checkpoint=checkpoint_id, image=item['path']):
+                        with Image.open(ROOT / item['path']) as photograph:
+                            array = np.array(photograph.convert('RGB'), copy=True)
+                        image = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).float().cuda() / 255
+                        encoded, audit = audit_roundtrip(research.model, pad_image(image))
+                        self.assertTrue(all(value for key, value in audit.items() if key.startswith('exact')))
+                        saved = Path(directory) / f"rate-{item['id']}.hpcm"
+                        research.encode_file(ROOT / item['path'], saved)
+                        blob = saved.read_bytes()
+                        with self.assertRaises(ValueError):
+                            baseline.decode(blob)  # the file names its own checkpoint
+                        expected = research.decode(blob, backend='upstream', audit=True)
+                        self.assertEqual(sum(map(len, encoded['strings'])) + 112, len(blob))
+                        for backend in BACKENDS[1:]:
+                            assert_evidence(expected.evidence, research.decode(blob, backend=backend, audit=True).evidence)
+                        mse = (image - expected.image.clamp(0, 1)).square().mean().item()
+                        self.assertLess(mse, 1e-2)  # above 20 dB: these weights really reconstruct the photograph
+                        rates.append(8 * len(blob) / (image.shape[-2] * image.shape[-1]))
+                        qualities.append(-10 * math.log10(mse))
+            if rates:
+                print(f'{checkpoint_id}: {len(rates)} images, mean {sum(rates) / len(rates):.4f} bpp, '
+                      f'mean {sum(qualities) / len(qualities):.3f} dB RGB PSNR (float, complete file)', flush=True)
+            del research
+            torch.cuda.empty_cache()

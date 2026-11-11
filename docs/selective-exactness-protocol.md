@@ -8,6 +8,14 @@ For the fixed HPCM stream, preserve all entropy decisions and decoded latents, w
 
 The user-selected decision gate is roughly 15% lower total decode latency on Kodak development IDs 01–06. Use 15% as the explicit threshold, measured against the current native-overlap decoder in the same process; also retain upstream and native-serial controls. If it fails, stop; the user specified no fallback. No remote publication is requested at present.
 
+## Reframing after the tuned FP32 control (2026-11-11, user decision)
+
+The 15% gate passed against the default-layout FP32 decoder (33.97%) but FP16 saves only 8.27% against a channels-last FP32 synthesis control, which itself saves 28.05% with every entropy decision unchanged; see [the evidence](selective-exactness-evidence.md). The user chose to continue with a reframed claim instead of stopping:
+
+**Claim under evaluation:** keep the entire entropy path exact and treat terminal synthesis as freely optimizable. The primary variant is channels-last FP32 synthesis. FP16 synthesis is a secondary step and must be reported as its increment over the channels-last FP32 control, never against the default-layout decoder alone. Every reported comparison keeps native overlap, channels-last FP32 and FP16 in the same session. Neither synthesis variant is bit-identical in pixels, so each reports its own distortion change.
+
+The formal boundary and required evaluation below are unchanged. Nothing here is a reporting-set or cross-rate result yet.
+
 ## Formal boundary
 
 Let B be an immutable valid compressed file, C the entropy tables and model parameters, and E(B; C) the entropy decoder, yielding latent Y and transcript T = ((I_0, R_0), ..., (I_11, R_11)). Each I is the complete table-index vector, and each R is the actual decoded residual-symbol vector. The reconstructed image is X = crop(clamp(S(Y))).

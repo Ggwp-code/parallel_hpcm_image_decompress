@@ -73,6 +73,30 @@
       "source_url": "https://compressai.s3.amazonaws.com/models/v1/bmshj2018-hyperprior-6-1ab9c41e.pth.tar",
       "status": "ready",
       "hash_provenance": "official filename prefix verified; full SHA-256 frozen locally"
+    },
+    {
+      "id": "compressai-hyperprior-mse-7",
+      "family": "compressai",
+      "architecture": "bmshj2018-hyperprior",
+      "metric": "mse",
+      "quality": 7,
+      "path": "checkpoints/research-compressai/bmshj2018-hyperprior-7-3804dcbd.pth.tar",
+      "sha256": "3804dcbd32610b7eecf0579e1010e75b2b2981f14fedbd01be7d8e8ab576124a",
+      "source_url": "https://compressai.s3.amazonaws.com/models/v1/bmshj2018-hyperprior-7-3804dcbd.pth.tar",
+      "status": "ready",
+      "hash_provenance": "official filename prefix verified; full SHA-256 frozen locally"
+    },
+    {
+      "id": "compressai-hyperprior-mse-8",
+      "family": "compressai",
+      "architecture": "bmshj2018-hyperprior",
+      "metric": "mse",
+      "quality": 8,
+      "path": "checkpoints/research-compressai/bmshj2018-hyperprior-8-a583f0cf.pth.tar",
+      "sha256": "a583f0cf0318a34f59abf09c6b5a0ab00835abae07e9b16d69135bc5b72dcf3c",
+      "source_url": "https://compressai.s3.amazonaws.com/models/v1/bmshj2018-hyperprior-8-a583f0cf.pth.tar",
+      "status": "ready",
+      "hash_provenance": "official filename prefix verified; full SHA-256 frozen locally"
     }
   ]
 }

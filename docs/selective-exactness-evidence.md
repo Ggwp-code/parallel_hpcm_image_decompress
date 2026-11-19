@@ -89,10 +89,44 @@ No image regressed for any comparison in any process. Complete native-overlap de
 
 Script: `scripts/evaluate_selective_exactness.py`. Raw: `results/selective-exactness-kodak-base-mse-20261111-s2`, `-s3`, `-s4` (`-s1` aborted, excluded). Aggregate and its one-off analysis source: `results/selective-exactness-kodak-base-mse-repeats-20261111.json`, `results/analyze-selective-exactness-kodak-base-mse-20261111.py`.
 
+## Generic runtime candidates: coverage and entropy audit (2026-11-20, one process)
+
+`scripts/audit_generic_candidates.py` ran every candidate in `hpcm_research/variants.py` on all 24 Kodak photographs for HPCM-Base MSE 0.0067 and CompressAI bmshj2018-hyperprior quality 6. Each photograph was encoded for real, saved, reread and decoded exactly, then decoded by each candidate with audit.
+
+A candidate is valid only if, for every file, all 12 residual-symbol and table-index vectors (CompressAI: hyper, indexes and symbols) and the latents equal the exact decoder, and its plain decode reproduces the audited pixels. It must also not fall back silently to eager execution. For a decode that raised, the first differing step comes from a diagnostic rerun that records table indices. Every compiled variant used defaults: inductor default mode, `dynamic=False`, and dynamo `cache_size_limit` 8. Entropy networks stayed FP32 with TF32 off, except in `whole-tf32`.
+
+This is an audit, not a performance result. Setup is construction time plus the first audited decode of each orientation (512x768 / 768x512), which includes lazy compilation.
+
+| Candidate | Converts | HPCM valid? | HPCM failure / coverage | HPCM setup ms | CompressAI valid? |
+| --- | --- | --- | --- | ---: | --- |
+| whole-tf32 | all decode networks incl. entropy, eager TF32 | **no**, 24/24 | step 1 table indices (h_s output); the native coder then raises | 0 + 78/30 | **no**, 24/24 (indexes) |
+| whole-channels-last | all decode networks, channels-last FP32 | **no**, 24/24 | first differing indices between steps 5 and 11, or the latents | 13 + 247/140 | yes |
+| compile-entrypoint | complete `model.decompress` incl. native entropy calls | **no**, 7/24 | 122 graphs, 56 graph breaks (native `CdfTable` calls, `NativeRuntime`, `nonzero`/`masked_select`, `view` on FakeTensor); hit the cache limit 5 times, so later frames ran eagerly; first images differ at steps 5, 7, 11 or the latents | 908 + 8310/3123 | not applicable (decode is session code) |
+| compile-neural | neural partitions, eager native entropy | **no**, 24/24 | 24 graphs, 0 breaks; indices differ from step 3 on, or the latents; one cache-limit fallback from the 4th image | 8 + 2629/1568 | yes |
+| tensorrt-entrypoint | complete entrypoint via `torch.compile(backend="tensorrt")` | **no** | TensorRT builder fails (below); 9 graph breaks; then eager fallback | 0 + 364/167 | not applicable |
+| tensorrt-neural | TensorRT neural partitions with the original CPU entropy coder | **no** | builder fails; no engine built | 0 + 468/499 | no (builder fails) |
+| eager-g_s-tf32 | terminal g_s, TF32 | yes | max 0.40/255; worst PSNR change -0.00038 dB | 4 + 235/232 | yes |
+| eager-g_s-fp16 | terminal g_s, FP16 | yes | max 0.55/255; worst -0.00047 dB | 5 + 370/210 | yes |
+| channels-last-g_s | terminal g_s, channels-last FP32 | yes | pixels identical on all 24 images | 5 + 338/328 | yes |
+| compile-g_s-fp32 | terminal g_s, torch.compile FP32 | yes | 2 graphs, 0 breaks; pixels identical | 1 + 876/1049 | yes |
+| compile-g_s-tf32 | terminal g_s, torch.compile TF32 | yes | 2 graphs, 0 breaks; max 0.35/255; worst -0.00041 dB | 5 + 772/755 | yes |
+| compile-g_s-fp16 | terminal g_s, torch.compile FP16 | yes | 2 graphs, 0 breaks; max 0.55/255; worst -0.00041 dB | 6 + 966/834 | yes |
+| tensorrt-g_s-fp32 / -tf32 / -fp16 | terminal g_s, TensorRT | **no** | builder fails | 0–6 + ~0.9 s | no (builder fails) |
+
+On this GPU, generic whole-decoder TF32, channels-last and compilation break HPCM's entropy exactness. They also produce different decisions or latents, and the native coder rejects the stream in most of those cases. CompressAI's simpler hyperprior tolerates channels-last and inductor compilation of `h_s` on these 24 files, but not TF32.
+
+The whole-entrypoint compile does not stay compiled. The 12 entropy steps call the same helpers with different shapes and dtypes, and each decode creates new native adapter objects. Dynamo therefore recompiles until the cache limit, then silently runs those frames eagerly. A first audit run (`results/generic-candidates-kodak-20261120`, marked superseded) did not detect this and wrongly reported later images as valid.
+
+The strongest working generic baselines are terminal-g_s only: `compile-g_s-fp16` and `compile-g_s-tf32`, with eager TF32/FP16 close behind. These are the same partition as the claim under evaluation. A development-only single-photograph check (kodim01, 10 alternating samples) gave HPCM medians of 102 ms (compile FP16), 111 ms (compile TF32), 104 ms (eager FP16) and 113 ms (eager TF32), against 165–169 ms for exact native overlap. This is not a performance result; the timed comparison belongs in the full evaluation.
+
+TensorRT 10.3 installed, but no engine could be built. Its `libnvinfer_builder_resource.so.10.3.0` requests an executable stack, which glibc 2.44 refuses to load (`results/research-environment-20261120-tensorrt/execstack-note.md`). Every TensorRT row is therefore a build failure on this host, not evidence about TensorRT's numerics or speed. One diagnostic run with the loader check relaxed built g_s FP16 and kept entropy exact on two Kodak files; it is not a recorded result. Enabling TensorRT requires a user decision on that loader setting.
+
+Peak memory is the PyTorch allocator peak since the candidate started and includes the session and reference decodes (HPCM 0.6–1.0 GiB; TensorRT export attempts up to 2.2 GiB). Raw data: `results/generic-candidates-kodak-20261120-v2/` (per-candidate JSON with per-image records, graph-break reasons, fallback messages and logged TensorRT errors). One process, one GPU, one checkpoint per family.
+
 ## Limits and next evaluation
 
 This passes the cheap hypothesis test. It does not establish that selective optimization beats channels-last, `torch.compile` or TensorRT, and the entropy/synthesis separation itself is not established as novel. See [the formal boundary, prior-art notes and evaluation protocol](selective-exactness-protocol.md).
 
-Outstanding: all released HPCM rates, another model family, full-dataset performance on Kodak/CLIC/Tecnick, RD curves and BD-rate, whole-decoder generic baselines, and a second device. Only one checkpoint is local; Tecnick, CompressAI and TensorRT are absent. The user confirmed no second GPU/host is available currently. Cross-device bitstream interoperability remains untested; preserving FP32 alone does not guarantee it. Do not infer renewed stream-allocation headroom before measuring the new device.
+Outstanding: all released HPCM rates, another model family, full-dataset performance on Kodak/CLIC/Tecnick, RD curves and BD-rate, whole-decoder generic baselines, and a second device. Only one checkpoint is local; Tecnick, CompressAI and TensorRT are absent. (Since 2026-11-20, the generic baselines have been audited above. TensorRT is installed but cannot build engines on this host.) The user confirmed no second GPU/host is available currently. Cross-device bitstream interoperability remains untested; preserving FP32 alone does not guarantee it. Do not infer renewed stream-allocation headroom before measuring the new device.
 
 No Git push is requested. The user clarified that downloads and package installation for the wider evaluation are authorized. Raw results and saved files are ignored by Git and stay local; commits preserve the experiment source, test and documentation, not an off-disk backup of measurement artifacts.

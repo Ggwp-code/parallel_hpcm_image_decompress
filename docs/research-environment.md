@@ -59,6 +59,24 @@ capture `--dry-run --report` before installation. Verify the report does not
 replace inherited PyTorch, NumPy, or CUDA libraries. Capture the actual install
 with `--report` and a new log. Never overwrite these historical setup records.
 
+### TensorRT (2026-11-20)
+
+The first resolver attempt failed on a SHA-256 mismatch inside NVIDIA's placeholder
+`tensorrt-cu12-libs` download, so Torch-TensorRT stayed absent. It was installed later
+into the same overlay with `--extra-index-url https://pypi.nvidia.com` added to the
+command above. The dry-run report listed only `torch_tensorrt 2.5.0+cu124` and
+`tensorrt-cu12`, `-bindings` and `-libs` 10.3.0. Afterward, all 80 baseline METADATA/RECORD
+hashes were unchanged, `pip check` passed, and torch and numpy still imported from
+`.venv`. The checkpoint and baseline digests were verified. The records are in
+`results/research-environment-20261120-tensorrt/`.
+
+Engine builds fail on this host. TensorRT 10.3's `libnvinfer_builder_resource.so.10.3.0`
+requests an executable stack (`GNU_STACK RWE`), and glibc 2.44 refuses to load such a
+library. One diagnostic run with `GLIBC_TUNABLES=glibc.rtld.execstack=2` confirmed the
+cause. Both that tunable and clearing the library's flag relax a loader security check,
+so they are left for the user to decide (`execstack-note.md` in the same directory).
+Until then, TensorRT candidates are recorded as build failures.
+
 ## Validation scope
 
 The CompressAI, pytorch-msssim, and torchvision imports passed with CUDA hidden;
@@ -93,3 +111,8 @@ PYTHONDONTWRITEBYTECODE=1 .runtime/research-venv/bin/python -m unittest discover
 CompressAI checkpoint; `HPCM_RESEARCH_CHECKPOINTS=ready` does the same for the HPCM
 research-session test in the baseline command. The baseline command in `AGENTS.md`
 is unchanged and does not cover CompressAI.
+
+The same command also audits the generic runtime candidates (`hpcm_research/variants.py`)
+on saved full-Kodak files for HPCM-Base MSE 0.0067 and CompressAI quality 1. Its TensorRT
+test fails on this host until the executable-stack issue above is resolved. That is a
+real build failure, not a skip.

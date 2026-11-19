@@ -12,6 +12,7 @@ import torch
 from hpcm_bench.protocol import sha256_file
 from hpcm_bench.validation import verify_checkpoint
 from hpcm_codec.session import CHECKPOINT_SHA256, CodecPaths, CodecSession, ROOT
+from hpcm_research.synthesis import VARIANTS, Synthesis
 
 REGISTRY = ROOT / 'docs/research-assets.json'
 
@@ -54,7 +55,25 @@ class ResearchHpcmSession(CodecSession):
             self.runtime = None
             self._prepare_native()
             self._verified_upstream_blob = None
+        self._synthesis = {}
         self.paths = replace(self.paths, checkpoint=path)
         self.checkpoint_sha256 = digest
         torch.cuda.synchronize()
         self.setup_ms = (time.perf_counter_ns() - start) / 1e6
+
+    def decode(self, blob, *, backend=None, audit=False, synthesis='exact'):
+        """Decode with exact entropy; `synthesis` may select a non-bit-exact g_s copy."""
+        if synthesis == 'exact':
+            return super().decode(blob, backend=backend, audit=audit)
+        if synthesis not in VARIANTS:
+            raise ValueError(f'Unknown synthesis variant: {synthesis}')
+        if (self.backend if backend is None else backend) == 'upstream':
+            raise ValueError('Synthesis variants apply to native backends; upstream stays the exact reference')
+        if synthesis not in self._synthesis:
+            self._synthesis[synthesis] = Synthesis(self.model.g_s, synthesis).cuda()
+        exact = self.model.g_s
+        self.model.g_s = self._synthesis[synthesis]
+        try:
+            return super().decode(blob, backend=backend, audit=audit)
+        finally:
+            self.model.g_s = exact

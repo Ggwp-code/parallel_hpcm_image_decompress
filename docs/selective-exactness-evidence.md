@@ -58,6 +58,8 @@ The three raw directories are `results/selective-synthesis-kodak-dev-20261111-s1
 
 ## Tuned FP32 control (added 2026-11-11, weakens the result above)
 
+**Correction (2026-11-11, later the same day): every "channels-last" row in this section is really TF32.** The control module wrapped its call in `torch.backends.cudnn.flags(...)`, whose default is `allow_tf32=True`, so those FP32 convolutions ran with TF32 arithmetic while the exact decoder keeps TF32 disabled. A direct check on real kodim01 latents (one image, 20 timed calls, development only) separates the two: FP32 70.56 ms; FP32 with TF32 22.78 ms; FP32 channels-last without TF32 74.63 ms; FP32 channels-last with TF32 22.82 ms; FP16 13.03 ms. Memory layout contributes nothing; TF32 is the whole gain. The timings and pixel changes below are valid measurements of **TF32 synthesis (with channels-last layout)**, not of a layout change, and TF32 is a reduced-precision mode like FP16, not an exact one. The "FP16 channels-last" rows also ran under those flags, which do not affect FP16 arithmetic. The scripts are left as run because the raw reports record their hashes; `hpcm_research/synthesis.py` now names the variant `tf32` and drops channels-last. The first full-Kodak evaluation attempt, `results/selective-exactness-kodak-base-mse-20261111-s1`, was stopped after two images when its true channels-last variant showed no speedup; it is marked aborted and excluded.
+
 The 33.97% figure compares FP16 synthesis with FP32 synthesis in the default memory layout. A channels-last FP32 copy of `g_s`, with every entropy path unchanged, recovers most of that gain. Three fresh processes, same six development photographs, complete decode, 60 timed samples per variant per image in 12 rotating rounds, same-session upstream/native-serial/native-overlap controls, exact symbols/indices/latents for every variant:
 
 | Variant | Median reduction vs native overlap | Process range | Max pixel change (8-bit levels) | Worst PSNR change |
@@ -69,6 +71,23 @@ The 33.97% figure compares FP16 synthesis with FP32 synthesis in the default mem
 Against the channels-last FP32 control, FP16 reduces complete decode latency by a median **8.27%** (range 8.2687–8.3044%; FP16 channels-last 8.30%, range 8.1902–8.3237%). That is below the 15% gate when the gate is judged against a tuned control. Channels-last FP32 output is not bit-identical to default FP32 output either, so it is also a reconstruction-changing variant. Isolated synthesis in three further processes: FP32 70.3–70.9 ms, FP32 channels-last 22.5–22.8 ms, FP16 13.0–13.1 ms; cuDNN autotuning adds about 0.5 ms.
 
 Scope is unchanged: six development images, one checkpoint, one GPU; not reporting-set evidence. Scripts: `scripts/probe_decode_channels_last.py`, `scripts/probe_synthesis_tuned_fp32.py`. Raw: `results/decode-channels-last-kodak-dev-20261111-s1..s3` and `results/synthesis-tuned-fp32-kodak-dev-20261111-s3..s5`; `-s1` and `-s2` of the latter were interrupted, are marked `aborted.json` and are excluded.
+
+## Released Base MSE rates on full Kodak (2026-11-11/12, three processes)
+
+Three fresh processes each ran all six released HPCM-Base MSE checkpoints on all 24 Kodak photographs: real encode, saved file, reread, exact audit of upstream/native-serial/native-overlap, entropy audit (12 symbol/index vectors and latents identical) of TF32 and FP16 synthesis, then 10 warmups and 25 timed complete decodes per variant per image in five rotating rounds, each timed output checked after its timer. 54,000 timed decodes in total. Saved files are byte-identical across processes. Median and range across processes of the per-process geometric-mean paired reduction; not a confidence interval. Development is the fixed six-image split, reporting the fixed 18; the reporting images have been seen before and are not a blind test.
+
+| Lambda | Mean bpp (complete file) | Mean PSNR dB | Reporting: overlap vs serial | Reporting: TF32 vs overlap | Reporting: FP16 vs overlap | Reporting: FP16 vs TF32 | Development: TF32 vs overlap | Development: FP16 vs overlap | Worst PSNR change, TF32 / FP16 (dB, any image) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.0018 | 0.1235 | 29.41 | 0.73% (0.71–0.80) | 28.05% (28.01–28.05) | 34.06% (34.05–34.09) | 8.38% (8.35–8.40) | 28.34% (28.34–28.51) | 34.38% (34.37–34.53) | -0.00007 / -0.00121 |
+| 0.0035 | 0.1780 | 30.76 | 0.84% (0.78–0.90) | 28.07% (28.02–28.07) | 34.01% (33.95–34.09) | 8.26% (8.23–8.36) | 28.34% (28.33–28.36) | 34.33% (34.29–34.33) | -0.00039 / -0.00058 |
+| 0.0067 | 0.2752 | 32.41 | 0.94% (0.87–0.97) | 28.05% (28.04–28.08) | 34.04% (34.03–34.05) | 8.32% (8.29–8.34) | 28.24% (28.23–28.38) | 34.29% (34.21–34.33) | -0.00038 / -0.00047 |
+| 0.013 | 0.4149 | 34.22 | 1.08% (1.06–1.11) | 28.04% (28.00–28.06) | 34.05% (34.00–34.08) | 8.35% (8.34–8.36) | 28.35% (28.25–28.36) | 34.35% (34.30–34.37) | -0.00052 / -0.00098 |
+| 0.025 | 0.5921 | 36.04 | 1.23% (1.18–1.34) | 28.02% (28.01–28.04) | 34.01% (33.98–34.02) | 8.29% (8.29–8.36) | 28.28% (28.17–28.37) | 34.23% (34.18–34.30) | -0.00042 / -0.00100 |
+| 0.0483 | 0.8232 | 37.79 | 1.44% (1.40–1.57) | 28.01% (28.01–28.02) | 34.00% (33.96–34.01) | 8.32% (8.24–8.34) | 28.29% (28.26–28.32) | 34.24% (34.18–34.31) | -0.00009 / -0.00183 |
+
+No image regressed for any comparison in any process. Complete native-overlap decode time is nearly independent of rate (process medians 165.4–166.6 ms from 0.12 to 0.82 bpp), so the synthesis savings are flat across the rate series while the overlap gain over the serial control grows from about 0.7% to 1.4%. The largest pixel change is 0.40 of an 8-bit level for TF32 and 0.57 for FP16, so a few saved PNG pixels can round differently; PNG parity and MS-SSIM were not measured. The evaluation ran on uncommitted research code; each report records the file hashes. One GPU, one model family, MSE checkpoints only.
+
+Script: `scripts/evaluate_selective_exactness.py`. Raw: `results/selective-exactness-kodak-base-mse-20261111-s2`, `-s3`, `-s4` (`-s1` aborted, excluded). Aggregate and its one-off analysis source: `results/selective-exactness-kodak-base-mse-repeats-20261111.json`, `results/analyze-selective-exactness-kodak-base-mse-20261111.py`.
 
 ## Limits and next evaluation
 

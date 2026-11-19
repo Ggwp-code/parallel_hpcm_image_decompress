@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans for the main implementation. Independent asset and environment preparation is delegated under superpowers:dispatching-parallel-agents. GPU jobs remain serialized.
 
-**Goal:** Evaluate exact-entropy decoding with freely optimized terminal synthesis across released rates, real datasets, another model family, and valid generic runtime baselines. Reframed 2026-11-11 after the tuned FP32 control: channels-last FP32 synthesis is the primary variant, and FP16 is reported only as its increment over that control (see `docs/selective-exactness-protocol.md`).
+**Goal:** Evaluate exact-entropy decoding with freely optimized terminal synthesis across released rates, real datasets, another model family, and valid generic runtime baselines. Reframed 2026-11-11 after the tuned FP32 control: TF32 and FP16 synthesis are the variants (the control first labelled channels-last was TF32; layout alone gives nothing), and FP16 is also reported as its increment over TF32 (see `docs/selective-exactness-protocol.md`).
 
 **Architecture:** Add an experimental `hpcm_research` package; keep the pinned upstream, fixed public codec, original checkpoint and historical results unchanged. Reuse actual native entropy decoding, saved containers and evidence hooks. Each checkpoint has a registry digest, each dataset has a full manifest, and each run has immutable output, raw samples and separate development/reporting summaries.
 
@@ -55,7 +55,7 @@
 
 - [ ] Use a released CompressAI scale-hyperprior family, with actual native ANS encoding/decoding and exact symbol/index/latent evidence.
 - [ ] Preserve immutable saved streams and report payload/container rates separately.
-- [ ] Add terminal channels-last FP32 (primary), terminal FP16 and FP16 channels-last (increment over the primary), whole-decoder channels-last, whole-entrypoint `torch.compile`, and supported TensorRT neural partitions.
+- [ ] Add terminal TF32 and terminal FP16 synthesis, whole-decoder channels-last and whole-decoder TF32 (audit entropy first; expected to break exactness), whole-entrypoint `torch.compile`, and supported TensorRT neural partitions.
 - [ ] Record exact conversion coverage and failures; preserve a strongest working generic baseline instead of only failed naive cases.
 - [ ] Verify every valid candidate against encoder and exact decoder evidence before timing; record reconstruction distortion explicitly.
 

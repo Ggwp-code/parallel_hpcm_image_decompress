@@ -78,3 +78,18 @@ speedup. Real-image encoding, saved bitstreams, decoding, exact internal checks,
 and repeated rotating same-session controls remain required for model/runtime
 comparisons. The original HPCM checkpoint remains fixed; other-family weights
 must be stored and identified separately.
+
+## Research integration command
+
+The CompressAI family is absent from the baseline `.venv`, so its real-photograph
+integration lives in a separate directory and runs under the research interpreter.
+It fails, rather than skips, on a missing package, CUDA, checkpoint or registry entry:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .runtime/research-venv/bin/python -m unittest discover -s tests/integration_research -v
+```
+
+`HPCM_RESEARCH_COMPRESSAI=ready` widens it from two qualities to every frozen
+CompressAI checkpoint; `HPCM_RESEARCH_CHECKPOINTS=ready` does the same for the HPCM
+research-session test in the baseline command. The baseline command in `AGENTS.md`
+is unchanged and does not cover CompressAI.

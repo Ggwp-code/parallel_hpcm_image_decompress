@@ -8,11 +8,11 @@ For the fixed HPCM stream, preserve all entropy decisions and decoded latents, w
 
 The user-selected decision gate is roughly 15% lower total decode latency on Kodak development IDs 01–06. Use 15% as the explicit threshold, measured against the current native-overlap decoder in the same process; also retain upstream and native-serial controls. If it fails, stop; the user specified no fallback. No remote publication is requested at present.
 
-## Reframing after the tuned FP32 control (2026-11-11, user decision)
+## Reframing after the tuned FP32 control (2026-11-11, user decision; corrected the same day)
 
-The 15% gate passed against the default-layout FP32 decoder (33.97%) but FP16 saves only 8.27% against a channels-last FP32 synthesis control, which itself saves 28.05% with every entropy decision unchanged; see [the evidence](selective-exactness-evidence.md). The user chose to continue with a reframed claim instead of stopping:
+The 15% gate passed against the default FP32 decoder (33.97%), but FP16 saves only 8.27% against a faster FP32 synthesis control that itself saves 28.05% with every entropy decision unchanged; see [the evidence](selective-exactness-evidence.md). That control was first described as channels-last. It is actually **TF32**: `torch.backends.cudnn.flags()` enables TF32 by default, and channels-last alone gives no speedup. The user chose to continue with a reframed claim instead of stopping.
 
-**Claim under evaluation:** keep the entire entropy path exact and treat terminal synthesis as freely optimizable. The primary variant is channels-last FP32 synthesis. FP16 synthesis is a secondary step and must be reported as its increment over the channels-last FP32 control, never against the default-layout decoder alone. Every reported comparison keeps native overlap, channels-last FP32 and FP16 in the same session. Neither synthesis variant is bit-identical in pixels, so each reports its own distortion change.
+**Claim under evaluation:** keep the entire entropy path exact, with TF32 disabled there, and treat terminal synthesis as free to use reduced-precision arithmetic. The variants are TF32 synthesis (FP32 weights, TF32 convolutions) and FP16 synthesis. Both change pixels slightly and each reports its own distortion change. FP16 is reported against native overlap and as its increment over TF32; every comparison keeps native overlap, TF32 and FP16 in the same session.
 
 The formal boundary and required evaluation below are unchanged. Nothing here is a reporting-set or cross-rate result yet.
 

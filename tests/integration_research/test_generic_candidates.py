@@ -36,49 +36,60 @@ class GenericCandidateTests(unittest.TestCase):
         self.assertEqual([item['id'] for item in items], list(range(1, 25)))
         for family, session in (('hpcm', ResearchHpcmSession('hpcm-base-mse-0.0067')),
                                 ('compressai', CompressaiSession('compressai-hyperprior-mse-1'))):
-            candidates = {}
-            for name in names:
-                if CANDIDATES[name][2] == 'entrypoint' and family == 'compressai':
-                    with self.assertRaisesRegex(ValueError, 'entrypoint'):
-                        Candidate(session, name)
-                else:
-                    candidates[name] = Candidate(session, name)
-            injected = Candidate(session, 'eager-g_s-tf32')
-            injected.replacements = {'h_s': Scaled(session.model.h_s)}
             with tempfile.TemporaryDirectory() as directory:
+                files = []
                 for item in items:
                     saved = Path(directory) / f"kodim{item['id']}.{family}"
                     session.encode_file(ROOT / item['path'], saved)
                     blob = saved.read_bytes()
-                    expected = (session.decode(blob, backend='upstream', audit=True) if family == 'hpcm'
-                                else session.decode(blob, audit=True))
-                    for name, candidate in candidates.items():
-                        with self.subTest(family=family, candidate=name, image=item['path']):
-                            record, audited = audit(candidate, blob, expected.evidence)
-                            if CANDIDATES[name][2] == 'g_s':  # terminal-only: the dependency argument predicts validity
-                                self.assertTrue(record['valid'], record)
-                            if not record['valid']:
-                                self.assertTrue(record['difference'] or record['error'], record)
-                                continue
-                            # Independent of the classifier: every entropy decision and the latents are equal.
-                            if family == 'hpcm':
-                                self.assertEqual(len(audited.evidence['steps']), 12)
-                                for left, right in zip(expected.evidence['steps'], audited.evidence['steps']):
-                                    for original, other in zip(left, right):
-                                        self.assertTrue(torch.equal(original, other))
-                            for key in ENTROPY[family]:
-                                self.assertTrue(torch.equal(expected.evidence[key], audited.evidence[key]), key)
-                            self.assertTrue(torch.isfinite(audited.image).all())
-                            self.assertTrue(torch.equal(candidate.decode(blob).image, audited.image))
-                    with self.subTest(family=family, candidate='injected h_s fault', image=item['path']):
-                        record, _ = audit(injected, blob, expected.evidence)
-                        self.assertFalse(record['valid'], record)
-                        self.assertTrue(record['difference'] or record['error'], record)
-                    # Every candidate restored the session's own modules.
-                    restored = session.decode(blob, audit=True)
-                    self.assertIsNone(entropy_difference(expected.evidence, restored.evidence))
-                    self.assertTrue(torch.equal(restored.image, expected.image))
-            del session, candidates, injected
+                    files.append((item['path'], blob, session.decode(blob, backend='upstream', audit=True)
+                                  if family == 'hpcm' else session.decode(blob, audit=True)))
+            for name in [*names, 'injected h_s fault']:
+                torch._dynamo.reset()  # each compiled candidate gets its own dynamo cache and recompile budget
+                if name == 'injected h_s fault':
+                    candidate = Candidate(session, 'eager-g_s-tf32')
+                    candidate.replacements = {'h_s': Scaled(session.model.h_s)}
+                elif CANDIDATES[name][2] == 'entrypoint' and family == 'compressai':
+                    with self.assertRaisesRegex(ValueError, 'entrypoint'):
+                        Candidate(session, name)
+                    continue
+                else:
+                    candidate = Candidate(session, name)
+                for path, blob, expected in files:
+                    with self.subTest(family=family, candidate=name, image=path):
+                        record, audited = audit(candidate, blob, expected.evidence)
+                        # A failed decode's diagnostic rerun may add fallbacks after the record was taken.
+                        self.assertLessEqual(record['eager_fallbacks'], len(candidate.eager_fallbacks))
+                        if name == 'injected h_s fault':
+                            self.assertFalse(record['valid'], record)
+                        elif CANDIDATES[name][2] == 'g_s':  # terminal-only: the dependency argument predicts validity
+                            self.assertTrue(record['valid'], record)
+                        if not record['valid']:
+                            self.assertTrue(record['difference'] or record['error'] or record['eager_fallbacks'], record)
+                            continue
+                        # A frame dynamo ran eagerly is not the compiled candidate.
+                        self.assertEqual(candidate.eager_fallbacks, [])
+                        # Independent of the classifier: every entropy decision and the latents are equal.
+                        if family == 'hpcm':
+                            self.assertEqual(len(audited.evidence['steps']), 12)
+                            for left, right in zip(expected.evidence['steps'], audited.evidence['steps']):
+                                for original, other in zip(left, right):
+                                    self.assertTrue(torch.equal(original, other))
+                        for key in ENTROPY[family]:
+                            self.assertTrue(torch.equal(expected.evidence[key], audited.evidence[key]), key)
+                        self.assertTrue(torch.isfinite(audited.image).all())
+                        self.assertTrue(torch.equal(candidate.decode(blob).image, audited.image))
+                if name == 'compile-entrypoint':
+                    # Real detector check: the 12 entropy steps reuse helpers with 12 static shapes, more than
+                    # dynamo's cache_size_limit (8), so the compiled entrypoint must be seen falling back.
+                    self.assertTrue(candidate.eager_fallbacks)
+                # The candidate restored the session's own modules.
+                _, blob, expected = files[0]
+                restored = session.decode(blob, audit=True)
+                self.assertIsNone(entropy_difference(expected.evidence, restored.evidence))
+                self.assertTrue(torch.equal(restored.image, expected.image))
+                del candidate
+            del session, files
             torch._dynamo.reset()
             torch.cuda.empty_cache()
 

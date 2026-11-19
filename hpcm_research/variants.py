@@ -13,8 +13,13 @@ import copy
 import time
 
 import torch
+from torch._dynamo import convert_frame
 
 from hpcm_research.synthesis import Synthesis
+
+# Dynamo checks both recompile limits here (torch 2.5); a frame over either one is skipped for good
+# and runs eagerly. Fail at import if torch moves it, rather than missing fallbacks.
+assert callable(convert_frame.exceeds_cache_size_limit)
 
 # Every neural network a decode calls; the rest is index/mask bookkeeping or the native coder.
 NEURAL = {'hpcm': ('h_s', 'y_spatial_prior_adaptor_list_s1', 'y_spatial_prior_adaptor_list_s2',
@@ -140,17 +145,28 @@ class Candidate:
             self.replacements = {attribute: _convert(getattr(model, attribute), method, precision)
                                  for attribute in NEURAL[family] if method != 'eager'}
         self.context = _tf32 if name == 'whole-tf32' else nullcontext
+        self.eager_fallbacks = []  # dynamo recompile-limit hits seen in this candidate's decodes
         self.setup_ms = (time.perf_counter_ns() - start) / 1e6
 
     def decode(self, blob, *, audit=False):
         model = self.session.model
         originals = {attribute: getattr(model, attribute) for attribute in self.replacements}
+        limit = convert_frame.exceeds_cache_size_limit
+
+        def checked(cache_size, compile_id):
+            exceeded, kind = limit(cache_size, compile_id)
+            if exceeded:
+                self.eager_fallbacks.append(f'{kind} (frame {compile_id})')
+            return exceeded, kind
+
+        convert_frame.exceeds_cache_size_limit = checked  # structural, independent of dynamo log levels
         try:
             for attribute, replacement in self.replacements.items():
                 setattr(model, attribute, replacement)
             with self.context():
                 return self.session.decode(blob, audit=audit)
         finally:
+            convert_frame.exceeds_cache_size_limit = limit
             for attribute, original in originals.items():
                 if isinstance(original, torch.nn.Module):
                     setattr(model, attribute, original)
@@ -199,6 +215,8 @@ def audit(candidate, blob, expected):
     """Real audited decode, then a plain decode that must reproduce its pixels; never raises for a candidate.
 
     `expected` is the exact decode's evidence. Returns (record, audited DecodedImage or None).
+    Once dynamo has fallen back to eager for any frame of the candidate, that frame stays eager, so
+    no later decode audits the candidate as converted: valid is then False even if entropy is exact.
     """
     try:
         audited = candidate.decode(blob, audit=True)
@@ -206,6 +224,9 @@ def audit(candidate, blob, expected):
         if difference is None and not torch.equal(candidate.decode(blob).image, audited.image):
             difference = 'plain decode differs from audited decode'
     except Exception as error:  # a candidate that cannot decode a real file is invalid, not skipped
+        fallbacks = len(candidate.eager_fallbacks)  # before the diagnostic rerun adds its own
         return {'valid': False, 'difference': _failed_step(candidate, blob, expected),
-                'error': f'{type(error).__name__}: {error}'}, None
-    return {'valid': difference is None, 'difference': difference, 'error': None}, audited
+                'error': f'{type(error).__name__}: {error}', 'eager_fallbacks': fallbacks}, None
+    fallbacks = len(candidate.eager_fallbacks)
+    return {'valid': difference is None and not fallbacks, 'difference': difference, 'error': None,
+            'eager_fallbacks': fallbacks}, audited

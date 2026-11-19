@@ -72,10 +72,11 @@ hashes were unchanged, `pip check` passed, and torch and numpy still imported fr
 
 Engine builds fail on this host. TensorRT 10.3's `libnvinfer_builder_resource.so.10.3.0`
 requests an executable stack (`GNU_STACK RWE`), and glibc 2.44 refuses to load such a
-library. One diagnostic run with `GLIBC_TUNABLES=glibc.rtld.execstack=2` confirmed the
-cause. Both that tunable and clearing the library's flag relax a loader security check,
-so they are left for the user to decide (`execstack-note.md` in the same directory).
-Until then, TensorRT candidates are recorded as build failures.
+library. One unrecorded diagnostic run with `GLIBC_TUNABLES=glibc.rtld.execstack=2` got
+past the builder error, which points to this cause; it is not evidence of anything else.
+Both that tunable and clearing the library's flag relax a loader security check and are
+pending a user decision (`execstack-note.md` in the same directory). Until then, TensorRT
+candidates are recorded as build failures.
 
 ## Validation scope
 

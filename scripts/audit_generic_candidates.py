@@ -42,18 +42,14 @@ WARMUPS, SAMPLES = 3, 10
 
 
 class Errors(logging.Handler):
-    """Keep logged errors (TensorRT's own: its exception hides the cause) and silent dynamo eager fallbacks."""
+    """Keep logged error lines (TensorRT's own): its Python exception alone hides the cause."""
 
     def __init__(self):
-        super().__init__(logging.WARNING)
-        self.lines, self.fallbacks = [], []
+        super().__init__(logging.ERROR)
+        self.lines = []
 
     def emit(self, record):
-        message = record.getMessage()
-        if record.levelno >= logging.ERROR:
-            self.lines.append(message)
-        elif 'hit config.cache_size_limit' in message:  # frames past the limit run eagerly from then on
-            self.fallbacks.append(message.strip())
+        self.lines.append(record.getMessage())
 
 
 def psnr(original, image):
@@ -117,7 +113,6 @@ def run_candidate(session, name, rows, errors):
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
     errors.lines.clear()
-    errors.fallbacks.clear()
     converts = CANDIDATES[name][0]
     try:
         candidate = Candidate(session, name)
@@ -130,22 +125,23 @@ def run_candidate(session, name, rows, errors):
         record, audited = audit(candidate, row['blob'], row['exact'].evidence)
         torch.cuda.synchronize()
         record.update(image=row['image'], audit_ms=(time.perf_counter_ns() - start) / 1e6,
-                      hw=list(row['exact'].image.shape[-2:]), eager_fallbacks_so_far=len(set(errors.fallbacks)))
+                      hw=list(row['exact'].image.shape[-2:]))
         if audited is not None:
             record.update(finite=bool(torch.isfinite(audited.image).all()),
                           max_abs_pixel_delta_255=255 * (audited.image.clamp(0, 1) - row['exact'].image.clamp(0, 1)).abs().max().item(),
                           psnr_delta_db=psnr(row['original'], audited.image) - row['psnr_db'])
         images.append(record)
         print(name, row['image'], record['valid'], record['difference'], record['error'], flush=True)
-    # A dynamo frame over its cache limit silently runs eagerly: exact, but no longer the candidate.
-    valid = all(image['valid'] for image in images) and not errors.fallbacks
+    valid = all(image['valid'] for image in images)
+    # Entropy-exact everywhere but invalid only because dynamo fell back to eager: no longer the candidate.
+    exact = all(image['difference'] is None and image['error'] is None for image in images)
     first = {}
     for image in images:
         first.setdefault(tuple(image['hw']), image['audit_ms'])
     result = {
-        'candidate': name, 'converts': converts, 'status': 'valid' if valid else 'eager fallback' if all(image['valid'] for image in images) else 'invalid',
+        'candidate': name, 'converts': converts, 'status': 'valid' if valid else 'eager fallback' if exact else 'invalid',
         'invalid_images': sum(not image['valid'] for image in images),
-        'eager_fallbacks': sorted(set(errors.fallbacks)),
+        'eager_fallbacks': candidate.eager_fallbacks,
         'differences': sorted({image['difference'] for image in images if image['difference']}),
         'errors': sorted({image['error'] for image in images if image['error']}),
         'construction_ms': candidate.setup_ms,
@@ -181,7 +177,6 @@ def main():
     torch.set_num_threads(1)
     errors = Errors()
     logging.getLogger().addHandler(errors)  # TensorRT logs under names like 'torch_tensorrt [TensorRT Conversion Context]'
-    logging.getLogger('torch._dynamo').addHandler(errors)  # torch loggers do not propagate to the root
     items = json.loads(MANIFEST.read_text())['images']
     if [item['id'] for item in items] != list(range(1, 25)):
         raise RuntimeError('Kodak manifest is not the full 24-image set')

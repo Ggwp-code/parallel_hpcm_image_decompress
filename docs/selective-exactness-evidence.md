@@ -107,8 +107,8 @@ This is an audit, not a performance result. Setup is construction time plus the 
 | tensorrt-neural | TensorRT neural partitions with the original CPU entropy coder | **no** | builder fails; no engine built | 1 + 529/383 | no (builder fails) |
 | eager-g_s-tf32 | terminal g_s, TF32 | yes | max 0.40/255; worst PSNR change -0.00038 dB | 5 + 246/232 | yes |
 | eager-g_s-fp16 | terminal g_s, FP16 | yes | max 0.55/255; worst -0.00047 dB | 5 + 295/209 | yes |
-| channels-last-g_s | terminal g_s, channels-last FP32 | yes | pixels identical on all 24 images | 5 + 343/326 | yes |
-| compile-g_s-fp32 | terminal g_s, torch.compile FP32 | yes | 2 graphs, 0 breaks, no fallback; pixels identical | 1 + 849/1059 | yes |
+| channels-last-g_s | terminal g_s, channels-last FP32 | yes | max 0.00036/255, identical on 6 of 24 images (corrected 2026-11-20 from the raw record) | 5 + 343/326 | yes |
+| compile-g_s-fp32 | terminal g_s, torch.compile FP32 | yes | 2 graphs, 0 breaks, no fallback; max 0.00036/255, identical on 6 of 24 (corrected 2026-11-20) | 1 + 849/1059 | yes |
 | compile-g_s-tf32 | terminal g_s, torch.compile TF32 | yes | 2 graphs, 0 breaks, no fallback; max 0.35/255; worst -0.00041 dB | 5 + 759/749 | yes |
 | compile-g_s-fp16 | terminal g_s, torch.compile FP16 | yes | 2 graphs, 0 breaks, no fallback; max 0.55/255; worst -0.00041 dB | 6 + 887/775 | yes |
 | tensorrt-g_s-fp32 / -tf32 / -fp16 | terminal g_s, TensorRT | **no** | builder fails | 0–6 + ~0.9 s | no (builder fails) |
@@ -122,6 +122,25 @@ The strongest working generic baselines are terminal-g_s only: `compile-g_s-fp16
 TensorRT 10.3 installed, but no engine could be built. Its `libnvinfer_builder_resource.so.10.3.0` requests an executable stack, which glibc 2.44 refuses to load (`results/research-environment-20261120-tensorrt/execstack-note.md`). Every TensorRT row is therefore a build failure on this host, not evidence about TensorRT's numerics or speed. During diagnosis, one unrecorded scratch run relaxed a loader security check (`GLIBC_TUNABLES=glibc.rtld.execstack=2`) and got past this builder error. No raw record of it was kept, so it supports no claim about TensorRT numerics, entropy exactness or speed. Relaxing that check is pending a user decision; until then TensorRT stays a build failure here.
 
 Peak memory is the PyTorch allocator peak since the candidate started and includes the session and reference decodes (HPCM 0.6–1.0 GiB; TensorRT export attempts up to 2.2 GiB). Raw data: `results/generic-candidates-kodak-20261120-v3/` (per-candidate JSON with per-image records, graph-break reasons, fallback messages and logged TensorRT errors). One process, one GPU, one checkpoint per family.
+
+## Cross-device decoding on the laptop (2026-11-20, one process per leg, incomplete)
+
+The laptop RTX 3070 encoded all 24 Kodak photographs with HPCM-Base and HPCM-Large at λ 0.0067, and with CompressAI qualities 1 and 6. Each encode produced saved files and the encoder's record of every symbol, index and latent: `results/cross-device-encode-laptop-20261120`. Those fixed files were then decoded again and compared exactly.
+
+| Leg | HPCM-Base | HPCM-Large | CompressAI q1 | CompressAI q6 |
+| --- | --- | --- | --- | --- |
+| GPU → same GPU (control), exact decoders | 24/24 | 24/24 | 24/24 | 24/24 |
+| GPU → laptop CPU, exact decoders | **0/24** | **0/24** | 6/24 | not finished |
+
+On the CPU, every HPCM file diverges in its table indices at steps 1–7, and the native coder then reports a corrupt stream. Every generic and terminal-synthesis candidate fails the same way, because nothing downstream can recover once the indices differ.
+
+Exact entropy decoding is therefore a same-device property here. FP32 arithmetic on a different device does not reproduce the encoder's decisions, which is the boundary the protocol warned about. The CompressAI passes show that the CPU decode path itself works. However, a CPU-encode/CPU-decode control was not run, so a CPU-path artifact is not formally excluded.
+
+What was not run:
+- The CompressAI q6 CPU leg stopped when the session ended.
+- The Colab T4 leg (`results/cross-device-bundle-20261120`) was deferred when the project moved to parallel decoding.
+
+Raw records: `results/cross-device-decode-laptop-cuda-20261120/report.json` and `results/cross-device-decode-laptop-cpu-20261120/partial.json` (partial). Script: `scripts/cross_device_exactness.py`.
 
 ## Limits and next evaluation
 

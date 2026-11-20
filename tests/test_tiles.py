@@ -43,6 +43,10 @@ class UnpackTiledTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=name):
                 unpack_tiled(blob, None)
 
+    def test_huge_dims_rejected_quickly(self):
+        with self.assertRaises(ValueError):
+            unpack_tiled(raw(2**32 - 1, 2**32 - 1, 1, [1], b'x'), None)
+
     def test_checkpoint_checked_per_tile(self):
         with self.assertRaises(ValueError):
             unpack_tiled(pack_tiled(10, 10, 16, [b'not an hpcm container' * 10]), '00' * 32)

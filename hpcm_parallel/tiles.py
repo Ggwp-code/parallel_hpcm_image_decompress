@@ -13,8 +13,12 @@ def tile_grid(height, width, tile):
             for top in range(0, height, tile) for left in range(0, width, tile)]
 
 
+def _count(height, width, tile):
+    return -(-height // tile) * -(-width // tile)
+
+
 def pack_tiled(height, width, tile, tiles):
-    if len(tiles) != len(tile_grid(height, width, tile)):
+    if len(tiles) != _count(height, width, tile):
         raise ValueError('Tile count does not match the grid')
     return (_HEAD.pack(MAGIC, height, width, tile, len(tiles)) +
             struct.pack(f'>{len(tiles)}Q', *map(len, tiles)) + b''.join(tiles))
@@ -26,7 +30,7 @@ def unpack_tiled(blob, checkpoint_sha256):
     magic, height, width, tile, n = _HEAD.unpack_from(blob)
     if magic != MAGIC:
         raise ValueError('Unsupported tiled file version')
-    if height < 1 or width < 1 or tile < 1 or n != len(tile_grid(height, width, tile)):
+    if height < 1 or width < 1 or tile < 1 or n != _count(height, width, tile):
         raise ValueError('Tile count does not match the grid')
     start = _HEAD.size + 8 * n
     if len(blob) < start:

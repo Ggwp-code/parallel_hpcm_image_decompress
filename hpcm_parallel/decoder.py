@@ -87,12 +87,12 @@ def decode_batch(session, blobs, *, audit=False, timeline=None):
         output_size = (batch, model.scales_hyper.size(1), *encoded[0]['shape'])
         z_res_hat = symbols(hypers, model.build_indexes_z(output_size), 'hyper')
         z_hat = z_res_hat + model.means_hyper
-        # h_s output depends on batch size (B>=3 differs from B=1 on this GPU), so run it per item.
+        # h_s and g_s outputs depend on batch size on this GPU (lock-step audit), so they run per item.
         params = model.h_s(z_hat) if batch == 1 else torch.cat([model.h_s(z_hat[b:b + 1]) for b in range(batch)])
         y_hat = _decompress_hpcm(model, params, lambda host, phase: symbols(mains, host, phase))
         latents = [y_hat[b:b + 1].clone() for b in range(batch)] if audit else None
-        # shortcut: batched g_s is not bit-exact for 768x512 portrait Kodak at B>1 (lock-step audit); run per item if that matters.
-        x_hat = model.g_s(y_hat).clamp_(0, 1)
+        x_hat = model.g_s(y_hat) if batch == 1 else torch.cat([model.g_s(y_hat[b:b + 1]) for b in range(batch)])
+        x_hat = x_hat.clamp_(0, 1)
         if timeline is not None:
             torch.cuda.current_stream().synchronize()  # end synthesis when its kernels finish, not when launched
         mark('synthesis')

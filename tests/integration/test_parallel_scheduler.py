@@ -125,17 +125,14 @@ class ParallelSchedulerTests(unittest.TestCase):
             chunk.append(index)
         expected.append(chunk)
         self.assertEqual(calls, [[self.blobs[i] for i in chunk] for chunk in expected])
-        # Pixel exactness of batching is Task 3's audited experiment (decoder.py keeps g_s batched, which is not
-        # bit-exact for 768x512 at B>1). Each item's entropy decode (all steps and latents) matches its own
-        # reference, which also proves input order, or the item carries its chunk's error.
+        # No blanket exactness (batching exactness is Task 3's audited experiment): each item is exact against
+        # its own reference, which also proves input order, or carries its chunk's error.
         self.assertEqual(len(results), 24)
         rans = Counter(index for phase, index, *_ in timeline if phase == 'rans')
         for index, result in enumerate(results):
             with self.subTest(image=self.items[index]['path']):
                 if result['error'] is None:
-                    actual = result['evidence']
-                    assert_evidence({**self.references[index].evidence, 'reconstruction': actual['reconstruction']}, actual)
-                    self.assertEqual(tuple(result['image'].shape[-2:]), tuple(self.items[index]['hw']))
+                    self.assert_exact(index, result)
                     self.assertEqual(rans[index], 12)
                 else:
                     self.assertTrue(result['error'])

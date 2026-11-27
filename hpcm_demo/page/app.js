@@ -7,7 +7,6 @@ const PHASES = {hyper: ['hyperprior', '#CC79A7'], prior: ['prior', '#0072B2'], r
 const SERIAL = '#999999', SLATE = '#2D4A62', CONTROL = '#C9CED4';
 const NA = 'not available';
 const LIVE_SENTENCE = 'Both runs were measured live just now, one after the other on this GPU, and are shown side by side on a shared clock.';
-const ACT3_LABEL = '3 fresh processes; repeated measurements; not this live run';
 const CONTROLS = /^(upstream-serial|native-serial|processes-\d+)$/;
 const DATASETS = {clic: 'CLIC', tecnick: 'Tecnick', kodak: 'Kodak'};
 
@@ -92,10 +91,23 @@ function empty(el, what) {
     : `This recording has no ${what} act.`}</p></div>`;
 }
 
+// Replay and export never claim "just now". load_session keeps only the newest run's meta, so the time is
+// stated as the session's latest recording, which stays true when the other act was recorded later.
 function sentence() {
   if (mode === 'live') return LIVE_SENTENCE;
-  const gpu = session.meta && session.meta.gpu ? session.meta.gpu : 'the recording GPU';
-  return `Replay of a saved recording: both runs were measured one after the other on ${esc(gpu)}, and are shown side by side on a shared clock.`;
+  const m = session.meta || {};
+  return `Both runs were measured${m.gpu ? ' on ' + esc(m.gpu) : ''}, one after the other, and are shown side by side on a shared clock.` +
+    (m.created ? ` Latest recording in this session: ${esc(String(m.created).replace('T', ' '))}.` : '');
+}
+
+// counts: [[name, N]]. States the real process count and never lets fewer than 3 read as a reported result.
+function procLabel(counts) {
+  const count = c => num(c) ? `${c} fresh ${c === 1 ? 'process' : 'processes'}` : `fresh processes ${NA}`;
+  const same = counts.every(([, c]) => c === counts[0][1]);
+  const head = same ? count(counts[0][1]) : counts.map(([name, c]) => `${name}: ${count(c)}`).join(', ');
+  const warn = counts.some(([, c]) => !num(c)) ? `process count ${NA}: not a reported result`
+    : counts.some(([, c]) => c < 3) ? 'fewer than 3 processes: not a reported result' : '';
+  return `<p class="label">${esc(head)}; repeated measurements; not this live run</p>` + (warn ? `<p class="warn">${warn}</p>` : '');
 }
 
 // ---------- Act 1: the race ----------
@@ -327,12 +339,12 @@ function kodakChart() {
     g += `<text class="num ${r.kind}" x="${C[1]}" y="${cy + 5}" text-anchor="end">${isRange(tp) ? tp.median.toFixed(2) : NA}</text>` +
       `<text class="num ${r.kind}" x="${C[2]}" y="${cy + 5}" text-anchor="end">${isRange(p50) ? Math.round(p50.median) + ' ms' : NA}</text>`;
   });
-  const procs = num(agg.processes) ? agg.processes : '?';
-  const notes = [`${procs} processes, ${esc(sp.images)} photos (${split === 'reporting' ? 'reporting split' : 'development split, seen before'}).` +
+  const notes = [`${esc(sp.images)} photos (${split === 'reporting' ? 'reporting split' : 'development split, seen before'}).` +
     ' Bar: median across processes; whisker: min to max. Grey bars are controls.'];
   if (agg.incomplete) notes.push('The aggregate is marked incomplete.');
   if (Array.isArray(agg.failures) && agg.failures.length) notes.push(`${records(agg.failures.length)} across processes.`);
-  return head + `<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Kodak speedup per variant">${g}</svg>` +
+  return head + procLabel([['Kodak', agg.processes]]) +
+    `<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Kodak speedup per variant">${g}</svg>` +
     notes.map(t => `<p class="muted">${t}</p>`).join('');
 }
 
@@ -384,17 +396,16 @@ function tileChart() {
     }
     svg = `<svg viewBox="0 0 ${Wd} ${Hd}" role="img" aria-label="Tile speedup against BD-rate cost">${g}</svg>`;
   }
-  const procs = num(agg.processes) ? agg.processes : '?';
   const sizes = Object.entries(agg.datasets).map(([ds, d]) => `${DATASETS[ds] || ds} ${esc(d && d.images)}`).join(', ');
-  notes.unshift(`tiled-4 (4 workers): ${procs} ${procs === 1 ? 'process' : 'processes'}; photos: ${sizes}. ` +
+  const counts = Object.entries(agg.datasets).map(([ds, d]) => [DATASETS[ds] || ds, d && num(d.processes) ? d.processes : agg.processes]);
+  notes.unshift(`tiled-4 (4 workers); photos: ${sizes}. ` +
     'Point: median; whisker: min to max. Filled: 512 px tiles; hollow: 256 px.');
   if (Array.isArray(agg.failures) && agg.failures.length) notes.push(`${records(agg.failures.length)} in this aggregate.`);
-  return head + (svg || `<p class="na">${NA}</p>`) + notes.map(t => `<p class="muted">${t}</p>`).join('');
+  return head + procLabel(counts) + (svg || `<p class="na">${NA}</p>`) + notes.map(t => `<p class="muted">${t}</p>`).join('');
 }
 
 function renderResults(el) {
-  el.innerHTML = `<p class="label">${ACT3_LABEL}</p>
-    <div class="charts"><figure class="chart">${kodakChart()}</figure><figure class="chart">${tileChart()}</figure></div>`;
+  el.innerHTML = `<div class="charts"><figure class="chart">${kodakChart()}</figure><figure class="chart">${tileChart()}</figure></div>`;
   $$('[data-split]', el).forEach(b => {
     b.onclick = () => { split = b.dataset.split; renderResults(el); };
   });

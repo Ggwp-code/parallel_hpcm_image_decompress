@@ -139,7 +139,8 @@ main { flex: 1; padding: 0.8rem 1.5rem 0.6rem; min-width: 0; }
 .cost { font-size: 1.1rem; font-weight: 600; margin-top: 0.2rem; }
 
 /* act 3 charts */
-.label { font-size: 1.25rem; font-weight: 600; margin-bottom: 0.7rem; }
+.chart .label { font-size: 1.05rem; font-weight: 600; }
+.chart .warn { margin: 0.15rem 0 0; }
 .charts { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 1rem 2.5rem; }
 .chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; margin-bottom: 0.4rem; }
 .chart h3 { font-size: 1.05rem; font-weight: 600; }

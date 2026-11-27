@@ -209,12 +209,16 @@ def control_worker(args):
             start = now()
             for i in mine:
                 s = now()
-                images[i] = session.decode(blobs[i]).image
+                try:
+                    images[i] = session.decode(blobs[i]).image
+                except Exception as exc:  # e.g. OOM: the parent records it with its image id
+                    images[i] = f'{type(exc).__name__}: {exc}'
                 _sync()
                 items.append((i, s, now()))
             end = now()
             memory = {'before': before, 'after': torch.cuda.mem_get_info()}
-            torch.save({i: t.cpu() for i, t in images.items()}, control / f'out.{args.rank}.{n}.pt')
+            torch.save({i: t if isinstance(t, str) else t.cpu() for i, t in images.items()},
+                       control / f'out.{args.rank}.{n}.pt')
             (control / f'done.{args.rank}.{n}.tmp').write_text(json.dumps(
                 {'start_ns': start, 'end_ns': end, 'items': items, 'cuda_mem_get_info': memory}))
             (control / f'done.{args.rank}.{n}.tmp').rename(control / f'done.{args.rank}.{n}')

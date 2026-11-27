@@ -103,6 +103,7 @@ def decode_lockstep(session, blobs, batch, *, audit=False, timeline=None):
 
     Each result is the decode_batch item plus 'error': a failing chunk gives all its items the error
     (image None) and the other chunks continue. Unparsable files raise ValueError before any decoding.
+    Every item also carries its chunk's 'start_ns'/'end_ns' (monotonic; end after the stream is synchronized).
     """
     if batch < 1:
         raise ValueError('Lock-step batch must be at least 1')
@@ -113,12 +114,16 @@ def decode_lockstep(session, blobs, batch, *, audit=False, timeline=None):
         for offset in range(0, len(run), batch):
             chunk = run[offset:offset + batch]
             local = None if timeline is None else []
+            start = time.monotonic_ns()
             try:
-                results += [{**item, 'error': None}
-                            for item in decode_batch(session, [blobs[i] for i in chunk], audit=audit, timeline=local)]
+                items = [{**item, 'error': None}
+                         for item in decode_batch(session, [blobs[i] for i in chunk], audit=audit, timeline=local)]
+                torch.cuda.current_stream().synchronize()
             except Exception as exc:  # e.g. a desynchronized rANS stream fails only its own chunk
                 error = f'{type(exc).__name__}: {exc}'
-                results += [{'image': None, 'evidence': None, 'error': error} for _ in chunk]
+                items = [{'image': None, 'evidence': None, 'error': error} for _ in chunk]
+            end = time.monotonic_ns()
+            results += [{**item, 'start_ns': start, 'end_ns': end} for item in items]
             if timeline is not None:
                 timeline.extend((phase, chunk[b], begin, end) for phase, b, begin, end in local)
     return results

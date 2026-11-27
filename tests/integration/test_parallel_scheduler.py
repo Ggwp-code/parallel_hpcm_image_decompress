@@ -125,6 +125,12 @@ class ParallelSchedulerTests(unittest.TestCase):
             chunk.append(index)
         expected.append(chunk)
         self.assertEqual(calls, [[self.blobs[i] for i in chunk] for chunk in expected])
+        # Every item carries its chunk's synchronized service span, shared by the whole chunk.
+        for chunk in expected:
+            stamps = {(results[i]['start_ns'], results[i]['end_ns']) for i in chunk}
+            self.assertEqual(len(stamps), 1, f'chunk {chunk} items do not share one span')
+            start, end = stamps.pop()
+            self.assertLessEqual(start, end)
         # No blanket exactness (batching exactness is Task 3's audited experiment): each item is exact against
         # its own reference, which also proves input order, or carries its chunk's error.
         self.assertEqual(len(results), 24)

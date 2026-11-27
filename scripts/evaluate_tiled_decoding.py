@@ -37,7 +37,7 @@ RATES = ['0.0018', '0.0035', '0.0067', '0.013', '0.025', '0.0483']
 TIMING_RATE = '0.0067'
 TILES = (512, 256)
 WORKERS = (1, 2, 4)
-WARMUPS, SAMPLES = 3, 10
+WARMUPS, SAMPLES = 1, 5  # user decision 2026-11-27 (was 3 and 10) to fit the campaign into about 11 GPU-hours
 MANIFESTS = {'clic': 'docs/clic2020-native-manifest.json', 'tecnick': 'data/tecnick-research/manifest.json'}
 
 
@@ -58,44 +58,69 @@ def timed(call):
     return result, (time.perf_counter_ns() - start) / 1e6, torch.cuda.max_memory_allocated()
 
 
-def measure(cases, validate):
-    """Warmups per case, then SAMPLES rounds; the starting variant rotates every round."""
-    for name, call in cases.items():
-        for _ in range(WARMUPS):
-            validate(name, call())
-    names = list(cases)
-    samples = {name: [] for name in names}
-    peaks = {name: 0 for name in names}
+def failure_kind(error):
+    """Worker and lock-step errors come back as RuntimeError text that names the CUDA OOM."""
+    oom = isinstance(error, torch.cuda.OutOfMemoryError) or 'OutOfMemoryError' in str(error)
+    return 'out_of_memory' if oom else type(error).__name__
+
+
+def measure(cases, validate, failures):
+    """Warmups per case, then SAMPLES rounds; the starting variant rotates every round.
+    A variant that fails is recorded and left out of later rounds; the others continue."""
+    alive = list(cases)
+
+    def drop(name, phase, round_, error):
+        failures.append({'variant': name, 'phase': phase, 'round': round_, 'kind': failure_kind(error), 'error': str(error)[:300]})
+        alive.remove(name)
+        torch.cuda.empty_cache()
+
+    for name in list(alive):
+        for w in range(WARMUPS):
+            try:
+                validate(name, cases[name]())
+            except Exception as error:
+                drop(name, 'warmup', w, error)
+                break
+    samples = {name: [] for name in alive}
+    peaks = {name: 0 for name in alive}
     orders = []
     for r in range(SAMPLES):
-        order = names[r % len(names):] + names[:r % len(names)]
+        shift = r % max(len(alive), 1)
+        order = alive[shift:] + alive[:shift]
         for name in order:
-            torch.cuda.reset_peak_memory_stats()  # peak of this timed call only (includes resident model memory)
-            result, ms, peak = timed(cases[name])
+            try:
+                torch.cuda.reset_peak_memory_stats()  # peak of this timed call only (includes resident model memory)
+                result, ms, peak = timed(cases[name])
+                validate(name, result)  # outside the timer
+            except Exception as error:
+                drop(name, 'sample', r, error)
+                continue
             samples[name].append(ms)
             peaks[name] = max(peaks[name], peak)
-            validate(name, result)  # outside the timer
         orders.append(order)
-    return {'orders': orders, 'samples_ms': samples, 'median_ms': {n: statistics.median(v) for n, v in samples.items()},
-            'peak_gpu_bytes': peaks}
+    return {'orders': orders, 'samples_ms': {n: v for n, v in samples.items() if n in alive},
+            'median_ms': {n: statistics.median(samples[n]) for n in alive}, 'peak_gpu_bytes': {n: peaks[n] for n in alive}}
 
 
-def audit_tiled(session, decoders, blob, hw, **modes):
-    """Every tiled variant must equal serial tiled decoding, whose tiles equal per-tile native-overlap decodes."""
+def audit_reference(session, decoders, blob, hw):
+    """Serial tiled decoding must equal per-tile native-overlap decodes, and stitch to the photo's shape."""
     parsed = unpack_tiled(blob, session.checkpoint_sha256)
     references = [session.decode(t, audit=True) for t in parsed['tiles']]
     serial = decode_tiled(decoders[1], blob, audit=True)
     for ref, got in zip(references, serial['tiles'], strict=True):
         assert_evidence(ref.evidence, got['evidence'])
-    for name, (workers, lockstep) in modes.items():
-        got = decode_tiled(decoders[workers], blob, lockstep=lockstep, audit=True)
-        for ref, tile in zip(references, got['tiles'], strict=True):
-            assert_evidence(ref.evidence, tile['evidence'])
-        if not torch.equal(got['image'], serial['image']):
-            raise AssertionError(f'Tiled reconstruction differs from serial tiled: {name}')
     if list(serial['image'].shape[-2:]) != list(hw):
         raise AssertionError(f'Stitched image shape {list(serial["image"].shape[-2:])} differs from the photo {list(hw)}')
-    return serial['image']
+    return references, serial['image']
+
+
+def audit_variant(decoders, blob, references, serial_image, workers, lockstep):
+    got = decode_tiled(decoders[workers], blob, lockstep=lockstep, audit=True)
+    for ref, tile in zip(references, got['tiles'], strict=True):
+        assert_evidence(ref.evidence, tile['evidence'])
+    if not torch.equal(got['image'], serial_image):
+        raise AssertionError('Tiled reconstruction differs from serial tiled')
+    return True
 
 
 def evaluate_photo(session, decoders, item, source, out, timing):
@@ -113,10 +138,8 @@ def evaluate_photo(session, decoders, item, source, out, timing):
     def attempt(label, fn):
         try:
             return fn()
-        except torch.cuda.OutOfMemoryError as error:
-            record['failures'].append({'variant': label, 'kind': 'out_of_memory', 'error': str(error).splitlines()[0]})
         except Exception as error:  # recorded, never skipped silently
-            record['failures'].append({'variant': label, 'kind': type(error).__name__, 'error': str(error)[:300]})
+            record['failures'].append({'variant': label, 'kind': failure_kind(error), 'error': str(error)[:300]})
         torch.cuda.empty_cache()
 
     def whole():
@@ -138,7 +161,7 @@ def evaluate_photo(session, decoders, item, source, out, timing):
             if timing:  # exactness audit at the timing rate only
                 return blob, None
             return blob, decode_tiled(decoders[1], blob)['image']
-        got = attempt(f'tiled-{tile}', tiled)
+        got = attempt(f'encode-t{tile}', tiled)
         if got:
             blobs[tile] = got[0]
             images[tile] = got[1]
@@ -150,24 +173,18 @@ def evaluate_photo(session, decoders, item, source, out, timing):
     if timing and whole_out:
         audited, cases = {'whole': whole_out[1]}, {'whole': lambda: session.decode(whole_out[0]).image}
         for tile, blob in blobs.items():
-            def audit(tile=tile, blob=blob):
-                lock = {'lockstep-4': (4, 4)}
-                variants = {'tiled-2': (2, 0), 'tiled-4': (4, 0)}
-                image = audit_tiled(session, decoders, blob, item['hw'], **variants)
-                try:  # lock-step only joins the timing if exact
-                    audit_tiled(session, decoders, blob, item['hw'], **lock)
-                    variants.update(lock)
-                except Exception as error:
-                    record['failures'].append({'variant': f'lockstep-4-t{tile}', 'kind': 'not_exact_or_failed', 'error': str(error)[:300]})
-                record['rd'][f'tiled-{tile}']['psnr_db'] = psnr(original, image)
-                return image, variants
-            audited_tile = attempt(f'audit-t{tile}', audit)
-            if not audited_tile:
-                continue
-            image, variants = audited_tile
-            for name, (workers, lockstep) in {'tiled-1': (1, 0), **variants}.items():
-                audited[f'{name}-t{tile}'] = image
-                cases[f'{name}-t{tile}'] = lambda b=blob, w=workers, l=lockstep: decode_tiled(decoders[w], b, lockstep=l)['image']
+            reference = attempt(f'tiled-1-t{tile}', lambda blob=blob: audit_reference(session, decoders, blob, item['hw']))
+            if not reference:
+                continue  # without the serial tiled reference this tile size has no audited variant
+            references, image = reference
+            record['rd'][f'tiled-{tile}']['psnr_db'] = psnr(original, image)
+            variants = {'tiled-1': (1, 0), 'tiled-2': (2, 0), 'tiled-4': (4, 0), 'lockstep-4': (4, 4)}
+            for name, (workers, lockstep) in variants.items():
+                key = f'{name}-t{tile}'
+                if name != 'tiled-1' and not attempt(key, lambda w=workers, l=lockstep: audit_variant(decoders, blob, references, image, w, l)):
+                    continue  # only this variant is dropped
+                audited[key] = image
+                cases[key] = lambda b=blob, w=workers, l=lockstep: decode_tiled(decoders[w], b, lockstep=l)['image']
 
         def validate(name, value):
             expected = audited[name]
@@ -176,10 +193,13 @@ def evaluate_photo(session, decoders, item, source, out, timing):
                     raise AssertionError('Timed whole decode changed')
             elif not torch.equal(value, expected):
                 raise AssertionError(f'Timed tiled decode changed reconstruction: {name}')
-        record['timing'] = attempt('timing', lambda: measure(cases, validate))
-    # the counter is reset per timed call, so fold the per-variant peaks back in
-    record['peak_gpu_bytes_photo_all_phases'] = max([torch.cuda.max_memory_allocated(),
-                                                     *(record.get('timing') or {}).get('peak_gpu_bytes', {}).values()])
+        before = torch.cuda.max_memory_allocated()  # encoding and audits, before the per-call resets
+        measured_failures = []
+        record['timing'] = measure(cases, validate, measured_failures)
+        record['failures'].extend(measured_failures)
+        record['peak_gpu_bytes_photo_all_phases'] = max([before, *record['timing']['peak_gpu_bytes'].values()])
+    else:
+        record['peak_gpu_bytes_photo_all_phases'] = torch.cuda.max_memory_allocated()
     return record
 
 
@@ -211,7 +231,7 @@ def main():
     parser.add_argument('--limit', type=int, help='development only: first N photos; recorded in the report')
     parser.add_argument('--timing-only', action='store_true', help='only the 0.0067 checkpoint: encode, audit, timing and its RD point; no BD-rate')
     args = parser.parse_args()
-    rates = [TIMING_RATE] if args.timing_only else RATES
+    rates = [TIMING_RATE] if args.timing_only else [TIMING_RATE, *(r for r in RATES if r != TIMING_RATE)]  # timing rate first
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     verify_working()
@@ -221,6 +241,11 @@ def main():
     items = json.loads(manifest_path.read_text())['images']
     if args.limit:
         items = items[:args.limit]
+    for item in items:  # before any encode: every selected photo must match the manifest
+        with Image.open(ROOT / item['path']) as source:
+            height, width = source.height, source.width
+        if sha256_file(ROOT / item['path']) != item['sha256'] or [height, width] != item['hw']:
+            raise RuntimeError(f"Photograph differs from manifest: {item['path']}")
     sources = [Path(__file__), *(p for d in ('hpcm_parallel', 'hpcm_research', 'hpcm_codec', 'hpcm_bench') for p in sorted((ROOT / d).glob('*.py'))),
                REGISTRY, manifest_path]
     hashes = {str(p.relative_to(ROOT)): sha256_file(p) for p in sources}
@@ -229,7 +254,7 @@ def main():
                 'dataset': args.dataset, 'limit': args.limit, 'timing_only': args.timing_only, 'rates_run': rates, 'development_limited': bool(args.limit),
                 'tile_sizes': TILES, 'rates': RATES, 'source_sha256': hashes, 'source_revision': git('rev-parse', 'HEAD'),
                 'uncommitted_changes': git('status', '--porcelain').splitlines(), 'started': session_state(),
-                'timing': {'checkpoint': f'hpcm-base-mse-{TIMING_RATE}', 'warmups_per_variant': WARMUPS, 'samples_per_variant': SAMPLES,
+                'timing': {'checkpoint': f'hpcm-base-mse-{TIMING_RATE}', 'protocol_change': 'user decision 2026-11-27: 1 warm-up and 5 samples per variant per photo (was 3 and 10) to fit the campaign into about 11 GPU-hours', 'warmups_per_variant': WARMUPS, 'samples_per_variant': SAMPLES,
                            'order': 'rotating each round', 'timer': 'perf_counter_ns, CUDA synchronized before and after',
                            'variants': ['whole', *(f'tiled-{w}' for w in WORKERS), 'lockstep-4 (only if audited exact)'],
                            'scope': 'complete decode of the saved file; encoding and audits excluded'}}
@@ -245,8 +270,11 @@ def main():
             for item in items:
                 row = evaluate_photo(session, decoders, item, None, out, rate == TIMING_RATE)
                 rows[rate].append(row)
+                with (output / 'photos.jsonl').open('a') as lines:  # crash safety: one flushed line per finished photo
+                    lines.write(json.dumps({'rate': rate, **row}) + '\n')
+                    lines.flush()
                 print(rate, Path(item['path']).name, {k: round(v['bpp'], 3) for k, v in row['rd'].items()},
-                      {k: round(v, 1) for k, v in row.get('timing', {}).get('median_ms', {}).items()},
+                      {k: round(v, 1) for k, v in (row.get('timing') or {}).get('median_ms', {}).items()},
                       [f['variant'] for f in row['failures']], flush=True)
             if sha256_file(session.paths.checkpoint) != session.checkpoint_sha256:
                 raise RuntimeError('Checkpoint changed during evaluation')
@@ -266,12 +294,12 @@ def main():
     latency = {}
     for t in TILES:
         for variant in ('tiled-1', 'tiled-2', 'tiled-4', 'lockstep-4'):
-            ratios = [row['timing']['median_ms'][f'{variant}-t{t}'] / row['timing']['median_ms']['whole']
-                      for row in timing_rows if row.get('timing') and f'{variant}-t{t}' in row['timing']['median_ms']]
+            usable = [row for row in timing_rows if row.get('timing') and 'whole' in row['timing']['median_ms']
+                      and f'{variant}-t{t}' in row['timing']['median_ms']]
+            ratios = [row['timing']['median_ms'][f'{variant}-t{t}'] / row['timing']['median_ms']['whole'] for row in usable]
             if ratios:
                 latency[f'{variant}-t{t}'] = {'photos': len(ratios), 'geomean_ratio_vs_whole': statistics.geometric_mean(ratios),
-                                              'median_ms_per_photo': [statistics.median(row['timing']['samples_ms'][f'{variant}-t{t}'])
-                                                                      for row in timing_rows if row.get('timing') and f'{variant}-t{t}' in row['timing']['samples_ms']]}
+                                              'median_ms_per_photo': [row['timing']['median_ms'][f'{variant}-t{t}'] for row in usable]}
     report = {**metadata, 'checkpoint_sha256': checkpoints, 'complete': not failures,
               'note': 'INCOMPLETE: failure records present; photos were never resized' if failures else 'all photos and variants completed',
               'latency': latency, 'rd': summarize(rows, args.timing_only), 'failures': failures,

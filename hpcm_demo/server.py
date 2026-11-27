@@ -2,6 +2,7 @@
 import fcntl
 import json
 import mimetypes
+import tempfile
 import threading
 import uuid
 from contextlib import ExitStack, contextmanager
@@ -67,6 +68,7 @@ def load_evidence(paths) -> dict:
 DATASETS = ("clic", "tecnick")
 RUNG_IDS = ("stock", "native", "overlap", "tiles512-1", "tiles512-4", "tiles256-4", "fp16")  # same ids as ladder.RUNGS
 WORKER_COUNTS = (1, 2, 3, 4)
+MAX_BODY = 64 * 1024
 
 
 @dataclass
@@ -78,6 +80,8 @@ class DemoState:
     page_dir: Path = PAGE_DIR
     run_lock: threading.Lock = field(default_factory=threading.Lock)
     store: dict = field(default_factory=dict)  # job id -> status, in memory only
+    current: str | None = None  # id of the running job
+    thumb_cache: Path | None = None  # replay only: thumbnails made outside the saved session
 
 
 def _session_body(state):
@@ -102,7 +106,7 @@ def _check_params(p):
             raise ValueError("unknown rung")
     elif kind == "kodak":
         w = p.get("workers")
-        if not isinstance(w, list) or not w or any(x not in WORKER_COUNTS for x in w):
+        if not isinstance(w, list) or not w or any(type(x) is not int or x not in WORKER_COUNTS for x in w):
             raise ValueError("unknown worker count")
     elif kind != "prepare":
         raise ValueError("unknown kind")
@@ -120,16 +124,16 @@ def _run_job(state, job, params, stack):
     def emit(part):
         job["partial"].setdefault("rungs" if params["kind"] == "race" else "runs", []).append(part)
 
+    final = "done"
     try:
         with stack:
             out = state.jobs[params["kind"]](params, progress, emit)
             if out is not None:
                 write_run(state.session_dir, *out)
-        job["state"] = "done"
     except Exception as e:
-        job["error"], job["state"] = f"{type(e).__name__}: {e}", "failed"
-    finally:
-        state.run_lock.release()
+        job["error"], final = f"{type(e).__name__}: {e}", "failed"
+    state.run_lock.release()
+    job["state"] = final  # after the release, so a client chaining on `done` never meets a 409
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -178,8 +182,19 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/thumbs/") and path.endswith(".jpg") and path.count("/") == 3:
             _, _, ds, name = path.split("/")
             item = _item(ds, name[:-4])
+            if item is None:
+                return self._send(404, {"error": "not found"})
             try:
-                return self._file(state.session_dir, photos.thumbnail(item, state.session_dir / "thumbs" / ds).relative_to(state.session_dir)) if item else self._send(404, {"error": "not found"})
+                if state.jobs is None:  # replay: never write into the saved session
+                    saved = state.session_dir / "thumbs" / ds / name
+                    if saved.is_file():
+                        return self._file(saved.parent, name)
+                    if state.thumb_cache is None:
+                        state.thumb_cache = Path(tempfile.mkdtemp(prefix="hpcm-thumbs-"))
+                    out = photos.thumbnail(item, state.thumb_cache / ds)
+                else:
+                    out = photos.thumbnail(item, state.session_dir / "thumbs" / ds)
+                self._file(out.parent, out.name)
             except (ValueError, OSError) as e:
                 self._send(404, {"error": str(e)})
         elif path.startswith("/api/jobs/"):
@@ -197,22 +212,31 @@ class Handler(BaseHTTPRequestHandler):
         if state.jobs is None or path != "/api/jobs":
             return self._send(404, {"error": "not found"})
         try:
-            params = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            n = int(self.headers.get("Content-Length") or 0)
+            if n < 0:
+                raise ValueError("bad Content-Length")
+            if n > MAX_BODY:
+                return self._send(413, {"error": "body too large"})
+            params = json.loads(self.rfile.read(n))
             _check_params(params)
-        except ValueError as e:  # includes bad JSON
-            return self._send(400, {"error": str(e)})
+        except (ValueError, RecursionError) as e:  # includes bad JSON
+            return self._send(400, {"error": str(e) or "bad request"})
         if not state.run_lock.acquire(blocking=False):
-            return self._send(409, {"error": "busy"})
+            return self._send(409, {"error": "busy", "id": state.current})
         stack = ExitStack()
         try:
             stack.enter_context(gpu_lock(state.lock_path))  # held by the job thread until the job ends
-        except GpuBusy:
+            job_id = uuid.uuid4().hex
+            job = {"id": job_id, "kind": params["kind"], "state": "running", "steps": [], "partial": {}, "error": None}
+            state.store[job_id], state.current = job, job_id
+            threading.Thread(target=_run_job, args=(state, job, params, stack), daemon=True).start()
+        except Exception as e:  # nothing started: free both locks so the API is not wedged
+            stack.close()
             state.run_lock.release()
-            return self._send(503, {"error": "gpu busy", "replay": True})
-        job_id = uuid.uuid4().hex
-        job = state.store[job_id] = {"id": job_id, "kind": params["kind"], "state": "running", "steps": [],
-                                     "partial": {}, "error": None}
-        threading.Thread(target=_run_job, args=(state, job, params, stack), daemon=True).start()
+            state.store.pop(locals().get("job_id"), None)
+            if isinstance(e, GpuBusy):
+                return self._send(503, {"error": "gpu busy", "replay": True})
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
         self._send(202, {"id": job_id})
 
 

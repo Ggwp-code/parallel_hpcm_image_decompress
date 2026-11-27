@@ -54,6 +54,7 @@ def main():
                 session_dir = new_session_dir(ROOT / 'results')
                 session = ResearchHpcmSession(ladder.CHECKPOINT)
                 decoders = {w: ParallelDecoder(session, w) for w in (1, 2, 3, 4)}
+                ladder.prepare_kodak(session, session_dir / 'files', lambda *a: print('prepare', *a, flush=True))
         except GpuBusy:
             sys.exit(f'GPU is busy ({LOCK} is held); use --replay DIR instead.')
         files, prepared = session_dir / 'files', {}

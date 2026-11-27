@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallel HPCM decoding</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <span class="brand">Parallel HPCM decoding</span>
+  <nav class="acts" aria-label="Acts">
+    <button type="button" data-act="0"><span>1</span> Race</button>
+    <button type="button" data-act="1"><span>2</span> Tiles</button>
+    <button type="button" data-act="2"><span>3</span> Results</button>
+  </nav>
+  <div class="actions">
+    <button type="button" class="run" data-run="race" hidden>Run race</button>
+    <button type="button" class="run" data-run="tiles" hidden>Run tiles</button>
+    <button type="button" id="replay">Replay</button>
+  </div>
+</header>
+<p id="note" hidden></p>
+<p id="status" role="status" hidden></p>
+<main>
+  <section aria-label="Act 1: race"></section>
+  <section aria-label="Act 2: tiles" hidden></section>
+  <section aria-label="Act 3: results" hidden></section>
+</main>
+<footer><span id="prov"></span><span id="keys"></span></footer>
+<script src="app.js"></script>
+</body>
+</html>

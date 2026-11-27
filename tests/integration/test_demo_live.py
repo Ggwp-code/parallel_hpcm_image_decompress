@@ -1,10 +1,15 @@
 """Decoder-ladder measurements on a real CLIC photograph and the Kodak set: saved files, native decode, exact comparison."""
 from pathlib import Path
+import itertools
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
+import torch
+
 from hpcm_demo import ladder, photos
+from hpcm_parallel import scheduler
 from hpcm_parallel.scheduler import ParallelDecoder
 from hpcm_parallel.tiles import tile_grid
 from hpcm_research.session import ResearchHpcmSession
@@ -48,12 +53,28 @@ class DemoLiveTests(unittest.TestCase):
         self.assertEqual(data['anatomy']['label'], 'instrumented pass, not the timed one')
 
     def test_rung_error_keeps_other_rungs(self):
-        # Injected fault during a real run: the tiled decode raises as an out-of-memory error would.
-        with mock.patch('hpcm_demo.ladder.decode_tiled', side_effect=RuntimeError('CUDA out of memory (injected)')):
-            data, _ = ladder.race(session, decoders, prepared, ['overlap', 'tiles512-4'], {}, lambda *a: None, lambda r: None)
-        overlap, tiled = data['rungs']
+        # Fault injected inside a real worker: one tile (the first of the tiles512-4 warm-up) of the 512 file raises an out-of-memory error, as a real
+        # OOM would, so decode_tiled itself raises "Tile at ... failed to decode". Other rungs are real.
+        real, hit, calls = scheduler.decode_batch, [], itertools.count(1)
+        skip = prepared['files']['t512']['tiles']  # the untimed 1-worker t512 reference decodes first, unharmed
+
+        def flaky(*args, **kwargs):
+            if threading.current_thread() is not threading.main_thread() and next(calls) == skip + 1:
+                hit.append(1)
+                raise torch.cuda.OutOfMemoryError('injected')
+            return real(*args, **kwargs)
+
+        emitted = []
+        with mock.patch.object(scheduler, 'decode_batch', flaky):
+            data, _ = ladder.race(session, decoders, prepared, ['overlap', 'tiles512-4', 'fp16'],
+                                  {}, lambda *a: None, emitted.append)
+        overlap, tiled, fp16 = data['rungs']
+        self.assertTrue(hit)
+        self.assertIn('failed to decode', tiled['error'])
+        self.assertIs(overlap['exact']['equal'], True)  # real untimed stock reference
         self.assertGreater(overlap['ms'], 0)
-        self.assertIn('out of memory', tiled['error'])
+        self.assertGreater(fp16['ms'], 0)  # the race continued after the failed rung
+        self.assertEqual(len(emitted), 3)
 
     def test_prepare_reuses_saved_files(self):
         files_dir = Path(tmp.name) / 'files'
@@ -67,6 +88,7 @@ class DemoLiveTests(unittest.TestCase):
 
     def test_kodak_workers_identical(self):
         runs = []
+        ladder.prepare_kodak(session, Path(tmp.name) / 'files', lambda *a: None)
         data, files = ladder.kodak(session, decoders, Path(tmp.name) / 'files', [1, 4], {}, lambda *a: None, runs.append)
         self.assertEqual([r['workers'] for r in data['runs']], [1, 4])
         for run in data['runs']:

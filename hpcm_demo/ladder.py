@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -81,22 +82,31 @@ def _saved(directory, stem, makers, progress):
     if any(p.exists() for p in paths.values()):  # shortcut: no repair of a crashed encode, delete the files by hand
         raise ValueError(f'Saved files for {stem} have no digest record; remove them to encode again')
     directory.mkdir(parents=True, exist_ok=True)
-    for s, make in makers.items():
-        label = f'Encode {stem}{s}'
-        progress(label, 'running', None)
-        start = time.monotonic_ns()
-        out[s] = make(paths[s])
-        torch.cuda.synchronize()
-        progress(label, 'done', _ms(time.monotonic_ns(), start))
-    with open(record, 'xb') as f:
-        f.write(json.dumps({'files': {s: _sha(d) for s, d in out.items()}}).encode())
+    created = []  # only what this call wrote, so a failed encode leaves nothing half-written
+    try:
+        for s, make in makers.items():
+            label = f'Encode {stem}{s}'
+            progress(label, 'running', None)
+            start = time.monotonic_ns()
+            created.append(paths[s])
+            make(paths[s])
+            out[s] = paths[s].read_bytes()  # decode what was saved, not what was in memory
+            torch.cuda.synchronize()
+            progress(label, 'done', _ms(time.monotonic_ns(), start))
+        created.append(record)
+        with open(record, 'xb') as f:
+            f.write(json.dumps({'files': {s: _sha(d) for s, d in out.items()}}).encode())
+    except BaseException:
+        for p in created:
+            p.unlink(missing_ok=True)
+        raise
     return out
 
 
 def _load(path):
     with Image.open(path) as im:
         rgb = np.array(im.convert('RGB'), copy=True)
-    return torch.from_numpy(rgb).permute(2, 0, 1)[None].float().div(255).cuda()
+    return torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0).float().cuda() / 255
 
 
 def _write_new(path, data):
@@ -116,7 +126,6 @@ def prepare_photo(session, dataset, stem, files_dir, progress):
 
     def whole(p):
         session.encode_file(src, p)
-        return p.read_bytes()
 
     def tiled(size):
         return lambda p: _write_new(p, encode_tiled(session, original, size))
@@ -137,6 +146,9 @@ def prepare_photo(session, dataset, stem, files_dir, progress):
 
 def _stock(session, blob):
     """Same path as scripts/evaluate_parallel_decoding.py upstream_decode; the blob was preflighted."""
+    if ('_hpcm_execution_variant' in session.model.__dict__
+            or '_hpcm_native_backend' in sys.modules['src.entropy_models'].__dict__):
+        raise RuntimeError('A session decoder patch is active; the stock rung needs the unpatched model')
     with torch.inference_mode():
         encoded = unpack_bitstream(blob, session.checkpoint_sha256)
         return crop_image(session.model.decompress(encoded['strings'], encoded['shape'])['x_hat'], encoded['original_hw'])
@@ -161,12 +173,13 @@ def race(session, decoders, prepared, rungs, ticks, progress, emit):
 
     calls = {'stock': lambda: _stock(session, blobs['whole']),
              'native': lambda: session.decode(blobs['whole'], backend='native-serial').image,
-             'overlap': lambda: session.decode(blobs['whole']).image,
+             'overlap': lambda: session.decode(blobs['whole'], backend='native-overlap').image,
              'tiles512-1': lambda: decode_tiled(decoders[1], blobs['t512']),
              'tiles512-4': lambda: decode_tiled(decoders[4], blobs['t512']),
              'tiles256-4': lambda: decode_tiled(decoders[4], blobs['t256']),
              'fp16': lambda: session.decode(blobs['whole'], synthesis='fp16').image}
     wanted = set(rungs)
+    refs_failed = {}
     images = {}  # rung id -> image; also the serial references 'tiles256-1' and an untimed 'stock'/'tiles512-1'
     untimed = [('stock', {'native', 'overlap'}, calls['stock']),
                ('tiles512-1', {'tiles512-4'}, lambda: decode_tiled(decoders[1], blobs['t512'])['image']),
@@ -175,7 +188,8 @@ def race(session, decoders, prepared, rungs, ticks, progress, emit):
         if name not in wanted and wanted & need:
             try:
                 images[name] = call()
-            except Exception:  # its dependants then report no exactness verdict
+            except Exception as exc:  # its dependants then report why they have no verdict
+                refs_failed[name] = f'{type(exc).__name__}: {exc}'
                 torch.cuda.empty_cache()
     results, files = [], {}
     for rid, label, kind in RUNGS:
@@ -194,10 +208,12 @@ def race(session, decoders, prepared, rungs, ticks, progress, emit):
             images[rid] = image
             against = {'native': 'stock', 'overlap': 'stock', 'tiles512-4': 'tiles512-1', 'tiles256-4': 'tiles256-1'}.get(rid)
             if against is None:  # stock and tiles512-1 are the references; fp16 is never exact
-                result['exact'] = {'against': None, 'equal': None if rid == 'fp16' else True}
+                result['exact'] = {'against': None, 'equal': None}
             else:
                 ref = images.get(against)
                 result['exact'] = {'against': against, 'equal': None if ref is None else bool(torch.equal(image, ref))}
+                if ref is None:
+                    result['exact']['reference_error'] = refs_failed.get(against, f'{against} did not complete')
             result['reference'] = ticks.get(rid)
             files[result['img']] = _bytes(_pil(image), 'JPEG')
         except Exception as exc:  # e.g. OOM: this rung only; the race continues
@@ -247,15 +263,30 @@ def race(session, decoders, prepared, rungs, ticks, progress, emit):
     return {'photo': photo, 'rungs': results, 'anatomy': anatomy, 'seams': seams}, files
 
 
-def kodak(session, decoders, files_dir, workers, ticks, progress, emit):
-    items = photos.catalog('kodak')
+def _kodak_files(session, files_dir, progress):
+    """(blobs, hws) of the 24 saved Kodak files; with no session, a missing set raises instead of encoding."""
+    def make(src):
+        def encode(p):
+            if session is None:
+                raise ValueError('Kodak files are not prepared; run prepare_kodak first')
+            session.encode_file(src, p)
+        return encode
+
     blobs, hws = [], []
-    for item in items:
-        src = photos.check(item)
-        saved = _saved(Path(files_dir) / 'kodak', item['stem'],
-                       {SUFFIX['whole']: lambda p, src=src: (session.encode_file(src, p), p.read_bytes())[1]}, progress)
+    for item in photos.catalog('kodak'):
+        saved = _saved(Path(files_dir) / 'kodak', item['stem'], {SUFFIX['whole']: make(photos.check(item))}, progress)
         blobs.append(saved[SUFFIX['whole']])
         hws.append(tuple(item['hw']))
+    return blobs, hws
+
+
+def prepare_kodak(session, files_dir, progress):
+    """Encode the 24 Kodak photos once, or reuse them after the digest check."""
+    _kodak_files(session, files_dir, progress)
+
+
+def kodak(session, decoders, files_dir, workers, ticks, progress, emit):
+    blobs, hws = _kodak_files(None, files_dir, progress)  # never encodes
     firsts = {}  # first photo of each distinct resolution (landscape and portrait)
     for hw, blob in zip(hws, blobs):
         firsts.setdefault(hw, blob)

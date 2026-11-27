@@ -16,7 +16,9 @@ def jpeg_bytes():
     return buf.getvalue()
 
 
-RACE = {"workers": 4, "photos": [{"id": 1, "thumb": "race/thumb-01.jpg", "diff": "race/diff-01.jpg"}]}
+RACE = {"photo": {"stem": "a"}, "rungs": [{"id": "overlap", "img": "rungs/overlap.jpg", "file": "whole"}],
+        "seams": [{"whole": "seams/w.png", "tiled": "seams/t.png"}]}
+KODAK = {"runs": [{"workers": 2, "photos": [{"id": 1, "thumb": "kodak/thumb-01.jpg"}]}], "reference": {}}
 
 
 class RecordingTest(unittest.TestCase):
@@ -29,7 +31,7 @@ class RecordingTest(unittest.TestCase):
         return recording.new_session_dir(self.root)
 
     def race_files(self):
-        return {"race/thumb-01.jpg": jpeg_bytes(), "race/diff-01.jpg": jpeg_bytes()}
+        return {"rungs/overlap.jpg": jpeg_bytes(), "seams/w.png": b"x", "seams/t.png": b"y"}
 
     def test_session_dir_refuses_existing(self):
         first = self.session()
@@ -39,38 +41,49 @@ class RecordingTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 recording.new_session_dir(self.root)
 
-    def test_write_run_numbers_runs_and_rejects_unknown_act(self):
+    def test_write_run_numbers_runs_and_rejects_unknown_kind(self):
         s = self.session()
         a = recording.write_run(s, "race", RACE, self.race_files(), {})
-        b = recording.write_run(s, "tiles", {"hw": [8, 8]}, {}, {})
-        self.assertEqual((a.name, b.name), ("run-01-race", "run-02-tiles"))
-        self.assertTrue((a / "race/thumb-01.jpg").is_file())
+        b = recording.write_run(s, "kodak", KODAK, {}, {})
+        self.assertEqual((a.name, b.name), ("run-01-race", "run-02-kodak"))
+        self.assertTrue((a / "rungs/overlap.jpg").is_file())
         rec = json.loads((a / "recording.json").read_text())
-        self.assertEqual(rec["version"], 1)
-        self.assertEqual(rec["race"], RACE)
+        self.assertEqual((rec["version"], rec["kind"], rec["rungs"]), (2, "race", RACE["rungs"]))
         with self.assertRaises(ValueError):
-            recording.write_run(s, "other", {}, {}, {})
+            recording.write_run(s, "tiles", {}, {}, {})
 
-    def test_load_session_picks_latest_and_rewrites_paths(self):
+    def test_load_session_orders_races_and_picks_latest_kodak(self):
         s = self.session()
         recording.write_run(s, "race", RACE, self.race_files(), {"gpu": "a"})
-        recording.write_run(s, "race", RACE, self.race_files(), {"gpu": "b"})
-        recording.write_run(s, "tiles", {"hw": [8, 8]}, {}, {"gpu": "c"})
+        recording.write_run(s, "kodak", KODAK, {}, {"gpu": "b"})
+        recording.write_run(s, "race", {**RACE, "photo": {"stem": "z"}}, self.race_files(), {"gpu": "c"})
+        recording.write_run(s, "kodak", {**KODAK, "reference": {"2": 1}}, {}, {"gpu": "d"})
         out = recording.load_session(s)
-        self.assertEqual(out["race"]["photos"][0]["thumb"], "run-02-race/race/thumb-01.jpg")
-        self.assertEqual(out["tiles"]["hw"], [8, 8])
-        self.assertEqual(out["meta"], {"gpu": "c"})
+        self.assertEqual(out["version"], 2)
+        self.assertEqual([r["photo"]["stem"] for r in out["races"]], ["a", "z"])
+        self.assertEqual(out["races"][0]["rungs"][0]["img"], "run-01-race/rungs/overlap.jpg")
+        self.assertEqual(out["races"][0]["seams"][0]["tiled"], "run-01-race/seams/t.png")
+        self.assertEqual(out["races"][0]["rungs"][0]["file"], "whole")
+        self.assertEqual(out["kodak"]["reference"], {"2": 1})
+        self.assertEqual(out["kodak"]["runs"][0]["photos"][0]["thumb"], "run-04-kodak/kodak/thumb-01.jpg")
+        self.assertEqual(out["meta"], {"gpu": "d"})
 
-    def test_load_session_missing_act_is_absent(self):
+    def test_load_session_without_kodak_has_no_key(self):
         s = self.session()
         recording.write_run(s, "race", RACE, self.race_files(), {})
-        self.assertNotIn("tiles", recording.load_session(s))
+        out = recording.load_session(s)
+        self.assertNotIn("kodak", out)
+        self.assertEqual(len(out["races"]), 1)
 
-    def test_load_session_rejects_other_version(self):
+    def test_load_session_rejects_old_and_bad_versions(self):
         s = self.session()
         run = recording.write_run(s, "race", RACE, self.race_files(), {})
         rec = json.loads((run / "recording.json").read_text())
-        rec["version"] = 2
+        rec["version"] = 1
+        (run / "recording.json").write_text(json.dumps(rec))
+        with self.assertRaisesRegex(ValueError, "^recording version 1 is not supported by this page$"):
+            recording.load_session(s)
+        rec["version"] = 3
         (run / "recording.json").write_text(json.dumps(rec))
         with self.assertRaises(ValueError):
             recording.load_session(s)
@@ -100,7 +113,7 @@ class RecordingTest(unittest.TestCase):
 
     def _load_bad_thumb(self, value, link=None):
         s = self.session()
-        data = {"photos": [{"id": 1, "thumb": value}]}
+        data = {"rungs": [{"id": "overlap", "img": value}]}
         run = recording.write_run(s, "race", data, {}, {})
         if link:
             (run / "evil.jpg").symlink_to(link)

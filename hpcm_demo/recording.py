@@ -1,12 +1,12 @@
-"""Recording store (format version 1) and one-file offline export for the live demo."""
+"""Recording store (format version 2) and one-file offline export for the live demo."""
 import base64
 import json
 import re
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 1
-ACTS = ("race", "tiles")
+VERSION = 2
+KINDS = ("race", "kodak")
 IMAGE_KEYS = {"thumb", "diff", "img", "whole", "tiled"}
 MIME = {".png": "image/png", ".jpg": "image/jpeg"}
 CSS_TAG = '<link rel="stylesheet" href="style.css">'
@@ -19,18 +19,18 @@ def new_session_dir(results_root: Path) -> Path:
     return d
 
 
-def write_run(session_dir: Path, act: str, data: dict, files: dict, meta: dict) -> Path:
-    if act not in ACTS:
-        raise ValueError(f"unknown act {act!r}")
+def write_run(session_dir: Path, kind: str, data: dict, files: dict, meta: dict) -> Path:
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}")
     session_dir = Path(session_dir)
     n = sum(1 for p in session_dir.glob("run-*") if p.is_dir()) + 1
-    run = session_dir / f"run-{n:02d}-{act}"
+    run = session_dir / f"run-{n:02d}-{kind}"
     run.mkdir()
     for rel, blob in files.items():
         target = run / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(blob)
-    rec = {"version": VERSION, "act": act, "meta": meta, act: data}
+    rec = {"version": VERSION, "kind": kind, "meta": meta, **data}
     (run / "recording.json").write_text(json.dumps(rec, indent=1))
     return run
 
@@ -53,26 +53,32 @@ def _confine(session_dir: Path, run: str, rel: str) -> str:
 
 def load_session(session_dir: Path) -> dict:
     session_dir = Path(session_dir)
-    latest = {}  # act -> (NN, run dir name)
+    runs = []  # (NN, kind, run dir name)
     for p in session_dir.glob("run-*-*"):
-        m = re.fullmatch(r"run-(\d+)-(race|tiles)", p.name)
-        if m and p.is_dir() and (m[2] not in latest or int(m[1]) > latest[m[2]][0]):
-            latest[m[2]] = (int(m[1]), p.name)
-    out = {"version": VERSION}
-    newest = -1
-    for act, (nn, name) in latest.items():
+        m = re.fullmatch(r"run-(\d+)-(race|tiles|kodak)", p.name)
+        if m and p.is_dir():
+            runs.append((int(m[1]), m[2], p.name))
+    out = {"version": VERSION, "races": [], "meta": {}}
+    for _, kind, name in sorted(runs):
         try:
             rec = json.loads((session_dir / name / "recording.json").read_text())
         except (OSError, ValueError) as e:
             raise ValueError(f"unreadable recording in {name}: {e}") from e
-        if not isinstance(rec, dict) or rec.get("version") != VERSION:
+        if not isinstance(rec, dict):
             raise ValueError(f"{name}: unsupported recording version")
-        if act not in rec:
+        if rec.get("version") == 1:
+            raise ValueError("recording version 1 is not supported by this page")
+        if rec.get("version") != VERSION:
+            raise ValueError(f"{name}: unsupported recording version")
+        if rec.get("kind") != kind:
             continue
-        out[act] = _map_images(rec[act], lambda v, name=name: _confine(session_dir, name, v))
-        if nn > newest:
-            newest, out["meta"] = nn, rec.get("meta", {})
-    out.setdefault("meta", {})
+        body = {k: v for k, v in rec.items() if k not in ("version", "kind", "meta")}
+        body = _map_images(body, lambda v, name=name: _confine(session_dir, name, v))
+        if kind == "race":
+            out["races"].append(body)
+        else:
+            out["kodak"] = body  # the later run wins
+        out["meta"] = rec.get("meta", {})
     return out
 
 

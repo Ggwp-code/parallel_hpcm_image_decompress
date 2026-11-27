@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from hpcm_demo.recording import load_session
-from hpcm_demo.server import DemoState, gpu_lock, load_evidence, make_server
+from hpcm_demo.server import DemoState, evidence_paths, gpu_lock, load_evidence, make_server
 
 PNG = b"\x89PNG\r\n\x1a\n"  # HTTP-boundary fixture bytes only, never decoder output
 
@@ -96,6 +96,18 @@ class ServerCase(unittest.TestCase):
         self.assertEqual(got["session"]["race"]["photos"][0]["thumb"], "run-02-race/race/thumb-01.png")
 
 
+    def test_nul_in_files_path_is_404(self):
+        self.start(None)
+        self.assertEqual(self.req("GET", "/files/%00")[0], 404)
+
+    def test_broken_run_dir_gives_500_json(self):
+        self.start(None)
+        (self.state.session_dir / "run-01-race").mkdir()
+        status, body = self.req("GET", "/api/session")
+        self.assertEqual(status, 500)
+        self.assertIn("error", json.loads(body))
+
+
 class EvidenceCase(unittest.TestCase):
     def test_classified_by_content_and_errors(self):
         d = Path(tempfile.mkdtemp())
@@ -110,6 +122,13 @@ class EvidenceCase(unittest.TestCase):
             load_evidence([c])
         with self.assertRaises(ValueError):
             load_evidence([a, a])
+        c.write_text("[1]")
+        with self.assertRaises(ValueError):
+            load_evidence([c])
+        with self.assertRaises(ValueError):
+            evidence_paths([str(d / "nope.json")], ["x.json"], d)
+        self.assertEqual(evidence_paths([str(a)], ["x.json"], d), [a])
+        self.assertEqual(evidence_paths(None, ["x.json"], d), [d / "x.json"])
 
 
 if __name__ == "__main__":

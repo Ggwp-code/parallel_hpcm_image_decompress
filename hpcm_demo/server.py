@@ -34,6 +34,16 @@ def gpu_lock(path: Path):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def evidence_paths(typed, defaults, root: Path) -> list:
+    """Typed paths must exist (relative to cwd); default paths (relative to root) may be missing."""
+    if typed is None:
+        return [Path(root) / d for d in defaults]
+    missing = [t for t in typed if not Path(t).is_file()]
+    if missing:
+        raise ValueError(f"--evidence file not found: {', '.join(missing)}")
+    return [Path(t) for t in typed]
+
+
 def load_evidence(paths) -> dict:
     """Classify aggregate JSON files by content: `splits` = Kodak, `datasets` = tiles. Missing files are skipped."""
     out = {"kodak": None, "tiles": None}
@@ -41,6 +51,8 @@ def load_evidence(paths) -> dict:
         if not p.is_file():
             continue
         agg = json.loads(p.read_text())
+        if not isinstance(agg, dict):
+            raise ValueError(f"{p}: aggregate must be a JSON object")
         kind = "kodak" if "splits" in agg else "tiles" if "datasets" in agg else None
         if kind is None:
             raise ValueError(f"{p}: not a recognised aggregate (no top-level 'splits' or 'datasets')")
@@ -79,18 +91,26 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _file(self, root: Path, rel: str):
-        root = root.resolve()
-        p = (root / rel).resolve()
-        if not p.is_relative_to(root) or not p.is_file():
+        try:
+            root = root.resolve()
+            p = (root / rel).resolve()
+            ok = p.is_relative_to(root) and p.is_file()
+            body = p.read_bytes() if ok else None
+        except (ValueError, OSError):
+            ok = False
+        if not ok:
             return self._send(404, {"error": "not found"})
-        self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
+        self._send(200, body, mimetypes.guess_type(p.name)[0] or "application/octet-stream")
 
     def do_GET(self):
         state, path = self.server.state, unquote(urlsplit(self.path).path)
         if path in STATIC:
             self._file(state.page_dir, STATIC[path])
         elif path == "/api/session":
-            self._send(200, _session_body(state))
+            try:
+                self._send(200, _session_body(state))
+            except Exception as e:
+                self._send(500, {"error": f"{type(e).__name__}: {e}"})
         elif path == "/api/evidence":
             self._send(200, state.evidence)
         elif path.startswith("/files/"):

@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from hpcm_demo.recording import export_html, new_session_dir
-from hpcm_demo.server import PAGE_DIR, DemoState, GpuBusy, gpu_lock, load_evidence, make_server
+from hpcm_demo.server import PAGE_DIR, DemoState, GpuBusy, evidence_paths, gpu_lock, load_evidence, make_server
 
 LOCK = ROOT / '.superpowers' / 'gpu.lock'
 EVIDENCE = ['results/parallel-decoding-aggregate-20261127.json', 'results/tiled-decoding-aggregate-20261127.json']
@@ -25,15 +25,18 @@ def main():
     ap.add_argument('--out', type=Path, help='output file for --export')
     ap.add_argument('--port', type=int, default=0)
     ap.add_argument('--no-browser', action='store_true')
-    ap.add_argument('--evidence', nargs='*', default=EVIDENCE, metavar='FILE',
-                    help='aggregate JSON files shown in act 3 (missing files show as not available)')
+    ap.add_argument('--evidence', nargs='*', default=None, metavar='FILE',
+                    help='aggregate JSON files shown in act 3 (default: the 20261127 aggregates, which may be missing; typed files must exist)')
     args = ap.parse_args()
     if bool(args.export) != bool(args.out):
         ap.error('--export and --out go together')
     if args.export and args.replay:
         ap.error('--export and --replay are exclusive')
+    for d in (args.replay, args.export):
+        if d and not d.is_dir():
+            ap.error(f'not a directory: {d}')
     try:
-        evidence = load_evidence(p if p.is_absolute() else ROOT / p for p in map(Path, args.evidence))
+        evidence = load_evidence(evidence_paths(args.evidence, EVIDENCE, ROOT))
     except ValueError as e:
         sys.exit(str(e))
 
@@ -46,11 +49,11 @@ def main():
         from hpcm_demo import measure
         from hpcm_parallel.scheduler import ParallelDecoder
         from hpcm_research.session import ResearchHpcmSession
-        session_dir = new_session_dir(ROOT / 'results')
-        session = ResearchHpcmSession(measure.CHECKPOINT)
-        decoder = ParallelDecoder(session, measure.WORKERS)
         try:
-            with gpu_lock(LOCK):
+            with gpu_lock(LOCK):  # all GPU work, including the CUDA context, happens under the lock
+                session_dir = new_session_dir(ROOT / 'results')
+                session = ResearchHpcmSession(measure.CHECKPOINT)
+                decoder = ParallelDecoder(session, measure.WORKERS)
                 data = measure.prepare(session, decoder, session_dir / 'files')
         except GpuBusy:
             sys.exit(f'GPU is busy ({LOCK} is held); use --replay DIR instead.')

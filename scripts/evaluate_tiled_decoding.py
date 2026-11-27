@@ -169,7 +169,7 @@ def evaluate_photo(session, decoders, item, source, out, timing):
                                              'tiles': len(unpack_tiled(got[0], None)['tiles']),
                                              'file_sha256': sha256_file(out / f'{stem}.t{tile}.hpcmt')}
             if got[1] is not None:
-                record['rd'][f'tiled-{tile}']['psnr_db'] = psnr(original, got[1])
+                attempt(f'psnr-t{tile}', lambda tile=tile, image=got[1]: record['rd'][f'tiled-{tile}'].update(psnr_db=psnr(original, image)))
     if timing and whole_out:
         audited, cases = {'whole': whole_out[1]}, {'whole': lambda: session.decode(whole_out[0]).image}
         for tile, blob in blobs.items():
@@ -177,7 +177,7 @@ def evaluate_photo(session, decoders, item, source, out, timing):
             if not reference:
                 continue  # without the serial tiled reference this tile size has no audited variant
             references, image = reference
-            record['rd'][f'tiled-{tile}']['psnr_db'] = psnr(original, image)
+            attempt(f'psnr-t{tile}', lambda tile=tile, image=image: record['rd'][f'tiled-{tile}'].update(psnr_db=psnr(original, image)))
             variants = {'tiled-1': (1, 0), 'tiled-2': (2, 0), 'tiled-4': (4, 0), 'lockstep-4': (4, 4)}
             for name, (workers, lockstep) in variants.items():
                 key = f'{name}-t{tile}'
@@ -193,6 +193,7 @@ def evaluate_photo(session, decoders, item, source, out, timing):
                     raise AssertionError('Timed whole decode changed')
             elif not torch.equal(value, expected):
                 raise AssertionError(f'Timed tiled decode changed reconstruction: {name}')
+        reference = references = None  # audit evidence must not stay allocated during timing
         before = torch.cuda.max_memory_allocated()  # encoding and audits, before the per-call resets
         measured_failures = []
         record['timing'] = measure(cases, validate, measured_failures)
@@ -280,6 +281,7 @@ def main():
                 raise RuntimeError('Checkpoint changed during evaluation')
             for d in decoders.values():
                 getattr(d, 'close', lambda: None)()
+            del d  # the loop variable would keep the last decoder and its session alive
             del session, decoders
             torch.cuda.empty_cache()
             if 'identity' not in metadata:

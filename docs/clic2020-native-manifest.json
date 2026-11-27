@@ -1,0 +1,501 @@
+{
+  "dataset": "CLIC 2020 professional validation, supplied native resolutions",
+  "url": "https://data.vision.ee.ethz.ch/cvl/clic/professional_valid_2020.zip",
+  "archive_sha256": "00be38092ade2ab5163b65f7f6523d46c7bca147007f559adbb02c0afc236b7d",
+  "archive_bytes": 134834429,
+  "selection": "SHA256(hpcm-native-report-v1 newline member name), ascending; first 6 reporting, next 2 development; no resizing or replacement after failures",
+  "images": [
+    {
+      "path": "data/clic2020/professional/valid/philipp-reiner-207.png",
+      "member": "valid/philipp-reiner-207.png",
+      "sha256": "6bcd35982a9d17b0b927526efe4987587fa11c94859d8fb5ff2bdd810e47c98f",
+      "hw": [
+        900,
+        1440
+      ],
+      "mode": "RGB",
+      "selection_key": "0e2104c2bcec5827e48a0c2d0f78ed33a4547c8e844d0261cf53db42958b9ff5",
+      "split": "reporting"
+    },
+    {
+      "path": "data/clic2020/professional/valid/michael-durana-82941.png",
+      "member": "valid/michael-durana-82941.png",
+      "sha256": "7a9ad3ffd2a85fcb0cb6da024c8779eda76ded233137dd20d24a1b2540411460",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "0fa08ffebcbc09c32be1fb753334f0e2cb1e7c80977ab116db5be2ec577a760b",
+      "split": "reporting"
+    },
+    {
+      "path": "data/clic2020/professional/valid/thong-vo-428.png",
+      "member": "valid/thong-vo-428.png",
+      "sha256": "f25a83aef7ed712d99d839127b4245e164fdce6a34cf0dfeb6fddc7aeec65357",
+      "hw": [
+        790,
+        1264
+      ],
+      "mode": "RGB",
+      "selection_key": "15bac040c8c840c5d1c3b9c7af5a114fc6d9a04e92a8f099aa69263ab468c516",
+      "split": "reporting"
+    },
+    {
+      "path": "data/clic2020/professional/valid/daniel-robert-405.png",
+      "member": "valid/daniel-robert-405.png",
+      "sha256": "8cdfcf1fdec42592bf35d506006b301c1553bd7dcc37f800fa4e9040467faad9",
+      "hw": [
+        844,
+        1500
+      ],
+      "mode": "RGB",
+      "selection_key": "1b692bb15207d71c612e78f1502509a9f773ae07fc3e40b01648c00ca66a57dc",
+      "split": "reporting"
+    },
+    {
+      "path": "data/clic2020/professional/valid/andrew-ruiz-376.png",
+      "member": "valid/andrew-ruiz-376.png",
+      "sha256": "fa6a620064b2c9451fac4ca4bdcf00295bffe0bc82979f5fae7abaaa9bdf2812",
+      "hw": [
+        1361,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "1cba9c9f837832f596c6b6ceb0795628f4cdf37dd3de44b0a902494303f56aad",
+      "split": "reporting"
+    },
+    {
+      "path": "data/clic2020/professional/valid/paul-itkin-46101.png",
+      "member": "valid/paul-itkin-46101.png",
+      "sha256": "f0a5cd1ea476b19e101f190212e9031dcbe956f44fac7d15fab24f243923a658",
+      "hw": [
+        604,
+        960
+      ],
+      "mode": "RGB",
+      "selection_key": "246bf4e8c6317b6e72419a8a53d6b371be4b58c9018be6ee8f8c297073c63b0d",
+      "split": "reporting"
+    },
+    {
+      "path": "data/clic2020/professional/valid/zugr-108.png",
+      "member": "valid/zugr-108.png",
+      "sha256": "8dfb79901e629e69a28223c345a6859dd57c56d485b63c795679b05bf2cb4f37",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "31e8d3ee37a33fbecfc4faa6ec709b025013006fd1a3767ca75f831a7ea1e107",
+      "split": "development"
+    },
+    {
+      "path": "data/clic2020/professional/valid/davide-ragusa-716.png",
+      "member": "valid/davide-ragusa-716.png",
+      "sha256": "0ff2ac0468c93dc27a8bdadfbd60405a2a648fdf12c8c71d146700e4c3ff6c06",
+      "hw": [
+        1292,
+        1945
+      ],
+      "mode": "RGB",
+      "selection_key": "3c74db632b7d8c4901508ff34f23eda47a23c957f7cd432cc2d5d95ca9c2e9a5",
+      "split": "development"
+    },
+    {
+      "path": "data/clic2020/professional/valid/clem-onojeghuo-33741.png",
+      "member": "valid/clem-onojeghuo-33741.png",
+      "sha256": "eadc4679b1a6662a42d4213fe6e5922d9ada897afe7f6466dda350a0e412c97a",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "3d42f8103241202a1bfa4bd0342dc08f574c5ba29942296f9c787e8309e3434f",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/ales-krivec-15949.png",
+      "member": "valid/ales-krivec-15949.png",
+      "sha256": "124feb56d7fe3d4b53eb0eb87957b91f2f6185115b24c00554e99511d442c13e",
+      "hw": [
+        1188,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "3e9b307bd58568c80764d3f1e58b2e6887422bba40d3e0d8dfcf3a64a468fc13",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/nomao-saeki-33553.png",
+      "member": "valid/nomao-saeki-33553.png",
+      "sha256": "a54f6c700580db71d75bae9298298b6315f8f51b6a474dcc0ab447e497eb17ff",
+      "hw": [
+        1366,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "3fa69717b0842345168826744cd3ede244f0640d1ad05ac5fe600aefaf8991bf",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/alexander-shustov-73.png",
+      "member": "valid/alexander-shustov-73.png",
+      "sha256": "0e02abbd66f589dd3cf32dfa4cc39fda5f04f5315332b86b27e23d066476e677",
+      "hw": [
+        1361,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "42a31414455d991a08cdf03927ccd4e3e500d6c245558a4cf09b56e5f7cb4554",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/allef-vinicius-109434.png",
+      "member": "valid/allef-vinicius-109434.png",
+      "sha256": "ace56cc5ab4a605e5b01a2a90cbad2fecb3090738e5a0bb8786740e24ddd46de",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "4590486fd63c355502d3d69d501a6720e14627c468ee81de9cefe376fa0d8f36",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/schicka-307.png",
+      "member": "valid/schicka-307.png",
+      "sha256": "04e0611bcd155a7613591504c51033a869360179b44aa51c4c0cea671563ebd5",
+      "hw": [
+        384,
+        512
+      ],
+      "mode": "RGB",
+      "selection_key": "4d5c026e2ab9a31e9222a68554d30741c0429934ea2daceeb4360d4c244de0c6",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/alejandro-escamilla-6.png",
+      "member": "valid/alejandro-escamilla-6.png",
+      "sha256": "9be685bf7c0a48b55cb8bc7dd35bd63fa4954944d8dbabe1efe6d7ee92f5e1ca",
+      "hw": [
+        1339,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "5918acf2a2331abe66ac792d60b0b3393cf919f03a1693cdb14e7720d78370b7",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/alberto-montalesi-176097.png",
+      "member": "valid/alberto-montalesi-176097.png",
+      "sha256": "a420533b06d04d4c5052a2b93c3e6080ab441865c0eb24347d951e810e7f4882",
+      "hw": [
+        1363,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "5eac7646f12305a6d1e149c8f30bf7c80e165ef1330fbb4cf4478fd003c6ea37",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/benjamin-sloth-lindgreen-705.png",
+      "member": "valid/benjamin-sloth-lindgreen-705.png",
+      "sha256": "670a3c78bc82789f95e4d46e5f73f5432e8a0f8537c362c1248d749ea989d73d",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "7ba88a0d4c323c2b3a8199955d3d629f8d1b50fa062cd58e70d8e0e01b923e24",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/kazuend-28556.png",
+      "member": "valid/kazuend-28556.png",
+      "sha256": "2e33c59f966c074df6b8d3f75cc13d16d74b1be3f8ad6963c20f2c799bce32a1",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "8efe43b92ca6d71edabc4f7bfb57c88a8feb280e6aa4bc9a46d00f4334e703b7",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/stefan-kunze-26931.png",
+      "member": "valid/stefan-kunze-26931.png",
+      "sha256": "7bc5878cdb8b763f2fedb2ec3674c5d2dfae95967f4d708f9f96d6607e0c88b7",
+      "hw": [
+        1367,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "921d70387e2c79dd17ad7dc6387bcb336f0bb69f0cab4adcae83266f20c5aba0",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/sergey-zolkin-1045.png",
+      "member": "valid/sergey-zolkin-1045.png",
+      "sha256": "c189a3366d2c4f5953910a8faecf7ed4ca54252f5075561ff5ae3e85f66b83b7",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "95ca6297552ced831f10f80a2d27527d9b23837e7a06bad1ac2cd06596930af7",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/juskteez-vu-1041.png",
+      "member": "valid/juskteez-vu-1041.png",
+      "sha256": "4edde2170e30a9c4b13a61c253f7207c1997e2e8c78ed72c78a116236ef579eb",
+      "hw": [
+        1725,
+        1145
+      ],
+      "mode": "RGB",
+      "selection_key": "96910e8d9b9a8cdca81678c31e24f9b210df821d0e6b51fb313a7786cba984c6",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/philippe-wuyts-45997.png",
+      "member": "valid/philippe-wuyts-45997.png",
+      "sha256": "91ae1c5626f019ad1e543dfecced90f30b0e0d8013ea264399badf88603fe8a4",
+      "hw": [
+        1281,
+        1922
+      ],
+      "mode": "RGB",
+      "selection_key": "9970fa55788082c35b4732714d5289552a6cecc98f040bb51da1167de434190d",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/jason-briscoe-149782.png",
+      "member": "valid/jason-briscoe-149782.png",
+      "sha256": "2114abc66efd0e1d196995edaa9df03eb80370bda92003ceacb10c2bc4b73e69",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "9cb6ad3364671d9bc89e71bcd0b025543c3a31b750d2493b9c9b0855f916c6fc",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/casey-fyfe-999.png",
+      "member": "valid/casey-fyfe-999.png",
+      "sha256": "dffb8056780c1acce33e6f08ca5197d573362c6dad98c35c6e2c19efc154efdf",
+      "hw": [
+        1360,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "9d5a5aa5522621c219b436aca41e8770fa4b082385cbd53b0ddb2979d87e4702",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/dogancan-ozturan-395.png",
+      "member": "valid/dogancan-ozturan-395.png",
+      "sha256": "4adb31af67d8143429340013c64b083f0b7a5fc219ec5d21304f4e87b2bb8b28",
+      "hw": [
+        1360,
+        2040
+      ],
+      "mode": "RGB",
+      "selection_key": "9d9d7eded34afff58560e14f01f3c7a0bf18d80dc76c93ebacbcfd7b6cdbce26",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/todd-quackenbush-222.png",
+      "member": "valid/todd-quackenbush-222.png",
+      "sha256": "0c63d9210463f36d2c564dd4d12ade884b1ee819dbdebbd210839eca5f2ab508",
+      "hw": [
+        439,
+        720
+      ],
+      "mode": "RGB",
+      "selection_key": "a19bec45a71036403cf1121420345dc3768771e127c1c134c93477b0ef02e9c5",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/martyn-seddon-220.png",
+      "member": "valid/martyn-seddon-220.png",
+      "sha256": "e6b7f57d316da84bd45eda2649e600eec4e8c903af18d48319a068b34cc3d9cc",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "a8e968cb18af391f8b4775a33f8b18e25921afef899a34a2309259f7fe7b8789",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/todd-quackenbush-27493.png",
+      "member": "valid/todd-quackenbush-27493.png",
+      "sha256": "8bcdb4fbc5da81d33f7bdc9446d05f587bc6c317d5e27ec41e239e9e4e63d4a7",
+      "hw": [
+        1033,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "b4d6953ae84751c61f2eeb09e88e90f9ac5171bd04f1ecf4a97fbd3f3e98827e",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/veeterzy-82537.png",
+      "member": "valid/veeterzy-82537.png",
+      "sha256": "bd71d3a9840a4acff75b0af0cfd227c49ea556d5e1ef68058f845934833b84de",
+      "hw": [
+        1366,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "bdc50de59f07661ca19642e595f19cffbf8cf738ce27850b32a3b7a1c3060c37",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/jared-erondu-21325.png",
+      "member": "valid/jared-erondu-21325.png",
+      "sha256": "5a241642973a6be08e1a407ea21f10bf6fbab7915cc5dc1ff6e68ee0c178cf0b",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "c92091fc2437ed75099076d10a89fa45cff15e0082ce309cdd13f8e586b48202",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/sergey-zolkin-21232.png",
+      "member": "valid/sergey-zolkin-21232.png",
+      "sha256": "eb787c6f7cf15ba7c03107cb5d32e11b11b20451b5a18a5a1ae968a8a5be13a7",
+      "hw": [
+        1028,
+        1542
+      ],
+      "mode": "RGB",
+      "selection_key": "dc224452fc05985c3bea279e267d402c19899c75552a3535f0e5184dd69d1ce6",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/roberto-nickson-48063.png",
+      "member": "valid/roberto-nickson-48063.png",
+      "sha256": "c1f1ce1aad5699ded11843c82fd758e76bfcc00e58b006ac26503c3afa811386",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "dc4ccfa1cd6a6b74fc67a59a68900557d688a399032900cec66987ccf64603d9",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/martin-wessely-211.png",
+      "member": "valid/martin-wessely-211.png",
+      "sha256": "8c4791c5cb645198b3b12a884d33dac544a33763e1da0f59b86101c2af32e015",
+      "hw": [
+        640,
+        960
+      ],
+      "mode": "RGB",
+      "selection_key": "ddb4713fe82d82901ee112f776f453f0a2bcd990110406e53c7b87451bcc8a5b",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/lobostudio-hamburg-75377.png",
+      "member": "valid/lobostudio-hamburg-75377.png",
+      "sha256": "02af14dc4d1bba8968064fe57b8e3b5bd1b19cb54b8bf8d222f310f5d3520ec6",
+      "hw": [
+        1365,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "df0f71eb3daf745138ee9819f4c98c6dbe09d860704b5b99d6490cc039c930eb",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/jeremy-cai-1174.png",
+      "member": "valid/jeremy-cai-1174.png",
+      "sha256": "bdf9508c13c1e70f0e727176ef52035be1638c5827237fe0fb18919b7c048821",
+      "hw": [
+        1220,
+        1936
+      ],
+      "mode": "RGB",
+      "selection_key": "e68f2100b205d60dcc7e600942b352b360a612731480054d6ac10f45151925e0",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/vita-vilcina-3055.png",
+      "member": "valid/vita-vilcina-3055.png",
+      "sha256": "09f5c520e91fdd124df876a06b1ab7034ad87c4ad8087f0574bb16546a87e95f",
+      "hw": [
+        1224,
+        1848
+      ],
+      "mode": "RGB",
+      "selection_key": "e7d1a64bf9d4c837388a8f59676a414d41ced1034496e9aa4c98218008e63f26",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/wojciech-szaturski-3611.png",
+      "member": "valid/wojciech-szaturski-3611.png",
+      "sha256": "7ac37e0faae3b0802507574e576e724fc7b8dea5bf352fb95b53a75809dd81eb",
+      "hw": [
+        1325,
+        1988
+      ],
+      "mode": "RGB",
+      "selection_key": "ef0b84dbe23fddd83efd541e09e417f174ce679f22264aafc053bcb552bbee7b",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/felix-russell-saw-140699.png",
+      "member": "valid/felix-russell-saw-140699.png",
+      "sha256": "bd60b033817e1eee9ad2fef12445d903d167a577e7832c0e6d25b8676515f2ac",
+      "hw": [
+        1166,
+        1750
+      ],
+      "mode": "RGB",
+      "selection_key": "fc085d2bf49866bbbccbd01fc040a046b2a207bf2b1b7e6004097fcaf94b1103",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/gian-reto-tarnutzer-45212.png",
+      "member": "valid/gian-reto-tarnutzer-45212.png",
+      "sha256": "f1368c5904dda6ad0ea6a0968e1f455064290d624744723533dd9e93689e532c",
+      "hw": [
+        1370,
+        2048
+      ],
+      "mode": "RGB",
+      "selection_key": "fd1d164933f3f6b16227ef1d5126f3d95bec4a1daf54cc8eb6cf11eb76a401ca",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/amy-zhang-15940.png",
+      "member": "valid/amy-zhang-15940.png",
+      "sha256": "a33da2acf22c94f83856e795bdc91f1c08b95275b7893c1a77ee7f56b644bce2",
+      "hw": [
+        915,
+        1632
+      ],
+      "mode": "RGB",
+      "selection_key": "ff35eb59492c5ac4d90bf8847c265e7135f5ab2b9699f86477cc29c3d1e26fc1",
+      "split": "reserved"
+    },
+    {
+      "path": "data/clic2020/professional/valid/mullermarc-184.png",
+      "member": "valid/mullermarc-184.png",
+      "sha256": "9d7122af54918cd9b300444aa021a4825336b20e0a93c13d7b72a3d602025349",
+      "hw": [
+        772,
+        1158
+      ],
+      "mode": "RGB",
+      "selection_key": "ff98cc461ddff4e97bee3e32180d29722f88399a9081905ac80caadbcd7b2554",
+      "split": "reserved"
+    }
+  ]
+}

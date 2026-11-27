@@ -1,0 +1,19 @@
+{
+  "upstream_commit": "d37e2b3dc06f0400f5b0b0527578ef4d78bf5b36",
+  "artifacts": [
+    {
+      "path": "checkpoints/hpcm-base-mse-0.0067.pth.tar",
+      "source_url": "https://drive.google.com/file/d/1HIzsEqAPztaMh0Frqec4TtRwoc7uxO97/view",
+      "bytes": 274072529,
+      "sha256": "72ebae1ad25bc895d48f958847d867d5a6779a6738989bb69dc2a6d32d83e379",
+      "role": "development"
+    },
+    {
+      "path": "data/kodak/kodim01.png",
+      "source_url": "https://r0k.us/graphics/kodak/kodak/kodim01.png",
+      "bytes": 736501,
+      "sha256": "a56e27cbf5f843c048b6af1d6e090760e9c92fadba88b7dee0205918a37523bd",
+      "role": "development"
+    }
+  ]
+}

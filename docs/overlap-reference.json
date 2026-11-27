@@ -1,0 +1,13 @@
+{
+  "description": "Preserved working fusion-overlap version and measured evidence.",
+  "sha256": {
+    "hpcm_bench/variants.py": "7e1e584afc5f674a7d588d3ed97100edfd9b7be8dabcdb696d49736909e482ce",
+    "hpcm_bench/validation.py": "73b85b9c2d48a2ed349b5c71127112c92b806484fe35e779f5375fa1db9bc658",
+    "hpcm_bench/bitstream.py": "d4fab703b69c949e4297618877e964008b7a5edafc420c52fcb4635016a1db3d",
+    "hpcm_bench/evaluate.py": "7aeb40481468f8a601c28b7e5abf81dc38eda1920646a777fea6705f72c0fee0",
+    "results/overlap-kodak-v1/report.json": "60fc81aa424b63e8196073cc8c4ad3914564cdc1d83b158d111e64a5cc8d39ae",
+    "results/overlap-kodak-v1/comparison.csv": "ae319cd982a9a58b2146616f331b2efae45e82916d26885183ad6f7fa451ff8a",
+    "results/overlap-kodak-v1/overlap-trace.json": "1c3e636118610563e63a54bc6c7a1eb2fc60192e3dc21c91117fdab0bea6df25",
+    "docs/overlap-evidence.md": "e28e6b2e744eb6d7d6c12a88970aacf2df2f684bce288d220497bd157be8ac27"
+  }
+}

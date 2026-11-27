@@ -1,0 +1,575 @@
+{
+  "schema_version": 1,
+  "revision": "hpcm-codec-0.1.0",
+  "status": "local integration checkpoint; not a novelty or general performance claim",
+  "baseline_commit": "b556b996a6509b200c3c7bc4723d067dfd7bcb2f",
+  "feature_commits": [
+    "97be87f9afdf4638eb631b35a9e0eeb4f8ec7506",
+    "62049c7665f4e9881a3646f0d865c1991e21f038"
+  ],
+  "source_revision": "62049c7665f4e9881a3646f0d865c1991e21f038",
+  "branch": "feat/shared-codec-runtime",
+  "entrypoint": "hpcm_codec.CodecSession.decode",
+  "default_backend": "native-overlap",
+  "lookup": "binary",
+  "checkpoint_sha256": "72ebae1ad25bc895d48f958847d867d5a6779a6738989bb69dc2a6d32d83e379",
+  "verification": {
+    "unit_checks": 28,
+    "real_photo_integration_groups": 20,
+    "integration_seconds": 205.837,
+    "skips": 0,
+    "independent_code_review": "completed; P2 malformed-stream defect reproduced and fixed; no remaining P1/P2 findings",
+    "timed_outputs_exact": 2880,
+    "report_source_and_native_guards": "passed",
+    "post_run_metadata_files_raw_samples_and_snapshots": "verified"
+  },
+  "reporting_speedup_vs_upstream": {
+    "kodak": {
+      "upstream": 1.0,
+      "native-serial": 1.0422244070668627,
+      "native-overlap": 1.0503945343590455
+    },
+    "clic": {
+      "upstream": 1.0,
+      "native-serial": 1.037877457962821,
+      "native-overlap": 1.0471149738177319
+    }
+  },
+  "timing_scope": "synchronized public CodecSession.decode including container parsing, operation gate and backend dispatch; file I/O, encoding, auditing and setup excluded",
+  "limitations": [
+    "one current session per dataset on one laptop",
+    "warmed prepared-session timing excludes I/O and setup",
+    "first upstream decode includes bounded validation; only validated file identity is cached",
+    "cold CLI timing saved separately",
+    "no new research method or retraining"
+  ],
+  "foundation_inventory": "docs/baselines/2026-11-06-foundation.json",
+  "evidence_archive": {
+    "path": "artifacts/releases/hpcm-codec-0.1.0/evidence.tar.gz",
+    "bytes": 1419454,
+    "sha256": "0bcbea30bff64ea4ef10f32811ad672519acd3adb386a3dd57ecbc55a1a9b870",
+    "members": [
+      {
+        "path": "artifacts/examples/shared-codec/decode.json",
+        "bytes": 402,
+        "sha256": "b172e1fdb841ef1e54ed53acf6f03d10aa1c11a1750f4a814ea1c34cd324c9fd"
+      },
+      {
+        "path": "artifacts/examples/shared-codec/kodim01.hpcm",
+        "bytes": 22804,
+        "sha256": "a2ed3c9f28cd01fa6a562f46817eefc6bd3d6cafbbdf2f74d714b64885bf3a88"
+      },
+      {
+        "path": "artifacts/examples/shared-codec/kodim01.png",
+        "bytes": 553974,
+        "sha256": "ddd5a2ef41f0cf5a7c048fa3f39d60971c4cf4ed56b8dfa573f54eff4385a6e5"
+      },
+      {
+        "path": "artifacts/examples/shared-codec/verification.json",
+        "bytes": 655,
+        "sha256": "d260f608655f72e63850ed08068f8c6a670185eb53f9c58a1f39d02be8b8159b"
+      },
+      {
+        "path": "results/shared-codec-clic-analysis-v1.json",
+        "bytes": 3714,
+        "sha256": "86043dd24fb95d3bb84b043c5869d2f3c4d1c70650e84019911850021041c675"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-00.hpcm",
+        "bytes": 67956,
+        "sha256": "e9db5a12a5cc3c97ba89c6a266b5b53e215e8005a36168b859db0a1e0d2e6de3"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-01.hpcm",
+        "bytes": 64640,
+        "sha256": "c8f5189d701743354b360d4c7c383c40ffa9ce730e0954453c4303d0267548cf"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-02.hpcm",
+        "bytes": 40036,
+        "sha256": "5338f75398a39e4070cf223e1ac1d344641afc0c15bb9b7603c7b3ab49d774ce"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-03.hpcm",
+        "bytes": 44584,
+        "sha256": "cc817a59424dfc410f9e53937b3cd4a71a0315cf518534d972fc600e3c9cbf08"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-04.hpcm",
+        "bytes": 60392,
+        "sha256": "29a39de0ef2db94ee7ddcca086d2118b254353b728b044292adf3c4ff405fe5a"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-05.hpcm",
+        "bytes": 43912,
+        "sha256": "e0fbb0cb45f59e04a813336e98c032463f85d521e6bffe91964ff3174f12ba5a"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-06.hpcm",
+        "bytes": 26184,
+        "sha256": "db9d344adc5e7b002ab0cb0ef70d662b57b72a3f4ede2bcd9e36012528e67119"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/files/clic-07.hpcm",
+        "bytes": 32860,
+        "sha256": "2d0c1cc3236a2980409cea4b71281be4550e69868ae8bff83ca0054f48ef4709"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-00.json",
+        "bytes": 7002,
+        "sha256": "812097d20e89da55cc1bed7d27f1e6215bb8ef2895922ed6de64d7fecb094d48"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-01.json",
+        "bytes": 7200,
+        "sha256": "9450646d750bab4eeb3c6c2b63400cb188f66ded65d687900a1c40ed1e4e307d"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-02.json",
+        "bytes": 6986,
+        "sha256": "bdeed6998ddb58e435dca9ab2c25bcf777298e3ba891471c6bc7740c4a92c471"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-03.json",
+        "bytes": 7016,
+        "sha256": "8b8c51b35ed041100f2fc36f542f96e4a41cb6c4e3f26128d277ca37f4eb07e5"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-04.json",
+        "bytes": 7181,
+        "sha256": "ea70e1193a77b640985cb1c40c04615f9c0e801fcb2302e1617e8d64e14a4674"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-05.json",
+        "bytes": 7004,
+        "sha256": "2541c4118bffd99b633ce93f2c0d952043a7a98b6198466913c3c41ddc1e8f76"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-06.json",
+        "bytes": 7185,
+        "sha256": "557502229fdc4e6dc9de66dc763aa69f1b2c80d8529712124382f579ce377dba"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/photo-07.json",
+        "bytes": 7173,
+        "sha256": "f8d76567537a57f9f33933033543699a1d89ee32c4990a85cf7615fd7ab878ef"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/report.json",
+        "bytes": 75013,
+        "sha256": "82eb9d955412fb886b2cafd8b1ffb57517d95e3ed62405df9c8fa7e1bdfde7ca"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/run.json",
+        "bytes": 6504,
+        "sha256": "49bec2cf2b86b0989015cfa9423306a892ddba374c13e46b9005b461f10f5315"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/__init__.py",
+        "bytes": 67,
+        "sha256": "d192c2f727142104598fafaaab528a8f10f835bbfc6190a6fbd878b14a2bca8d"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/baseline.py",
+        "bytes": 11464,
+        "sha256": "7364b55d01ac79d7cefcd6895b9ea2beeaf05d8f9daf153af2cca4b44a47f1a6"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/bitstream.py",
+        "bytes": 2154,
+        "sha256": "d4fab703b69c949e4297618877e964008b7a5edafc420c52fcb4635016a1db3d"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/evaluate.py",
+        "bytes": 13325,
+        "sha256": "7aeb40481468f8a601c28b7e5abf81dc38eda1920646a777fea6705f72c0fee0"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/native_analysis.py",
+        "bytes": 7798,
+        "sha256": "09d47acafbf46f179efbff115471b0e6211a7c09beaca249f3495987ba2a6f1f"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/native_evaluate.py",
+        "bytes": 11168,
+        "sha256": "696086472bdd7b13b99f5b2dd7078f5d9760e78b8553b90fd8761921bd18698c"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/native_runtime.py",
+        "bytes": 3691,
+        "sha256": "0d9e70e103b578374f602e9bd75a548d5a76014ecd0199c75bb16db889f0d23b"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/protocol.py",
+        "bytes": 2280,
+        "sha256": "14c83681441ee15b77bb2ba87c1b0660ab2aad9f658930fabe8707d1c06b1f72"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/stage_corpus.py",
+        "bytes": 5716,
+        "sha256": "18d8e7e2382e5efa8c3ca1a4a281911374ae3655949cc1dedd6104418e9d6a52"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/stage_study.py",
+        "bytes": 9743,
+        "sha256": "702a58f060cae17ca67b4b59dbbb8ea9a55a7bf647b84a02ee716c784b2404d4"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/validation.py",
+        "bytes": 2682,
+        "sha256": "73b85b9c2d48a2ed349b5c71127112c92b806484fe35e779f5375fa1db9bc658"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_bench/variants.py",
+        "bytes": 3024,
+        "sha256": "7e1e584afc5f674a7d588d3ed97100edfd9b7be8dabcdb696d49736909e482ce"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_codec/__init__.py",
+        "bytes": 181,
+        "sha256": "1f73c8cf20079a9ebf3fdd7a547c5d53f8054412c32f2573245087a418c007b7"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_codec/__main__.py",
+        "bytes": 1511,
+        "sha256": "1e417e37ef399755660e064d3ac24e8c9ad59afff334f1cc1c4d5f05688f43ab"
+      },
+      {
+        "path": "results/shared-codec-clic-v1/source-snapshot/hpcm_codec/session.py",
+        "bytes": 8626,
+        "sha256": "d12c741e5c47a03d68828998e8721e645d84774d8cfc51e534c5cc7672be82ea"
+      },
+      {
+        "path": "results/shared-codec-kodak-analysis-v1.json",
+        "bytes": 5140,
+        "sha256": "903340c0341e29bc65029c5577f96774eb672bfb013232a754e4bfe930484104"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-00.hpcm",
+        "bytes": 22804,
+        "sha256": "a2ed3c9f28cd01fa6a562f46817eefc6bd3d6cafbbdf2f74d714b64885bf3a88"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-01.hpcm",
+        "bytes": 5952,
+        "sha256": "6f083588590b18e46b45b080827eee3af2875d297e87cabf071213a0d0dd6f6d"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-02.hpcm",
+        "bytes": 5892,
+        "sha256": "c1960e9440c9058ad78cf057faca001173e61c738e6e8807874f6f88552d00ed"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-03.hpcm",
+        "bytes": 7648,
+        "sha256": "4594dae462c6ce164ace099d90cf433ca64d8c91076df7790fc18e43ec26f48f"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-04.hpcm",
+        "bytes": 24300,
+        "sha256": "191d5c85af8472d2c66782ac29e75bb5324f179a75cfef8f0a7e751cde968e93"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-05.hpcm",
+        "bytes": 17512,
+        "sha256": "eb1c09125fcd569472e8903709a3ea8459e8e3461c1e57ebf25de5d4a9685a3d"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-06.hpcm",
+        "bytes": 9092,
+        "sha256": "72631accb1cb4fac3b80f21ee0b80989405a5d05ef58f7f725d3133c05df4772"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-07.hpcm",
+        "bytes": 23388,
+        "sha256": "ba42b87942080ee2ec7ba8b9a0b63451b5e7fecd8bdd46f63041f4aebc424e58"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-08.hpcm",
+        "bytes": 7152,
+        "sha256": "ef72645a3258f76130bc691100a662cfe83c6bb2d56c50b36c74a48b01f7a943"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-09.hpcm",
+        "bytes": 7344,
+        "sha256": "1264dddac329e3bad2004844d4201dda5311eb9acdc50069bc669ed607bad7b9"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-10.hpcm",
+        "bytes": 12888,
+        "sha256": "d2447c6e848a814da9d9addf200d9ed3ff9869cefaa8f0fd76b2cc3c54811b2a"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-11.hpcm",
+        "bytes": 5872,
+        "sha256": "fd3d419f8c414dc932e26ecc8ed4b1b2bb417f96c60e65f92aa58c7f86d6b66f"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-12.hpcm",
+        "bytes": 38732,
+        "sha256": "db8d0a08c02d21030955842680f61f37d34060f0a2d5e3a3b472d65f3dbc3743"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-13.hpcm",
+        "bytes": 17740,
+        "sha256": "4a8af33823c02af50723affeed0432be8c950e701998083e80c1d289b775fec6"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-14.hpcm",
+        "bytes": 7332,
+        "sha256": "656d9b41175db6497411b24d5e5b1d1bec6d065ac84ca1b04d5d0c221736dd23"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-15.hpcm",
+        "bytes": 9924,
+        "sha256": "eb3e07f235b8bdb00721c49c9e62de09eb05325cc9732cd3e753a2ffbdc65a95"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-16.hpcm",
+        "bytes": 9016,
+        "sha256": "9bf65b938fe842d5e235e598779e368b35f7fe14d9e5822df6dc0d37b1208a42"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-17.hpcm",
+        "bytes": 20732,
+        "sha256": "c62b459ffd972cd284d1712da48f1becbe02cbe71b544b82c91ec616c6f4f422"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-18.hpcm",
+        "bytes": 9992,
+        "sha256": "afb2ccb3478e78d5827a03b6a1c389fe1d1403e57bcf19a9b1adf8e94ce2ed66"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-19.hpcm",
+        "bytes": 6780,
+        "sha256": "08c9317525a04710851425ed471588759769c657740b730302b72b2c1f0238e2"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-20.hpcm",
+        "bytes": 16304,
+        "sha256": "226b85c5bbdf1b9c4a4b7e5eccba604d2247673db50b1ceb55bf497a8621a1a3"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-21.hpcm",
+        "bytes": 12472,
+        "sha256": "ebdd688b4d5eabe31e07f3a96d3c024063ff484ca6d903435c03708d257c227a"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-22.hpcm",
+        "bytes": 5456,
+        "sha256": "a147776c52fff41f7fc73c584490c6d5ec9bed32ceb64fbeeb9cd48b3f8af732"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/files/kodak-23.hpcm",
+        "bytes": 20300,
+        "sha256": "95ae13011a9d824720c536e6764c7e0d6e57c21ec7895221701aadad82a615ed"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-00.json",
+        "bytes": 6952,
+        "sha256": "6114da28c381bcd8f1af6ac3388fd16682fe93f90bdb88aa2d2ed7e0397bdb2b"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-01.json",
+        "bytes": 6960,
+        "sha256": "ca1e2379d7020f73fdb2876bbc9a716df2fa63c4498096f3ca875dfc2bef21aa"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-02.json",
+        "bytes": 6968,
+        "sha256": "ea812f4f9ff4129bc158394f382dac6cb22ee4f2ff92dfa3f252cfcc8f82ef07"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-03.json",
+        "bytes": 6973,
+        "sha256": "47628b189bcb3e1456f652693df512213c9f81b304a8d507e10faf3c98547140"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-04.json",
+        "bytes": 6966,
+        "sha256": "7b6c347fc545cd40e253ff926d58fe1db19a47a1034c2a9127c1b4eb3beea357"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-05.json",
+        "bytes": 6965,
+        "sha256": "f6a4cd2f75559aece12bdd41c9af17225bfefdaedc94e69f400cc5529f54c644"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-06.json",
+        "bytes": 6947,
+        "sha256": "ef65c1a36468098e4331a98c5fdd7311a2dfbbb4816031d1490717f48218c490"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-07.json",
+        "bytes": 6959,
+        "sha256": "a27fe8e8c68ccb2252575c9c6a9f316e00ac89f4d679c9f38c2ecde9c98782e8"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-08.json",
+        "bytes": 6950,
+        "sha256": "90d626303554dd67e6483bd665176e9ab12bc91ce5d5bda3d39d5a19be9e2753"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-09.json",
+        "bytes": 6945,
+        "sha256": "8bcd70ffa21f62c84210a113c90e65155866cf849544fe0a07f3ad7c6c27a247"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-10.json",
+        "bytes": 6959,
+        "sha256": "80f3fee6149988a9eb7427d2a0147e42a8103da98654281f51260542017c1597"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-11.json",
+        "bytes": 6959,
+        "sha256": "11d8fce5556535482c33f191dc7519f52978c9fbb4e1649e54b2e89059a73455"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-12.json",
+        "bytes": 6952,
+        "sha256": "96526afd7711b130fca1d9cb7ff2f07264b9548b90e5020c120632201c2bc304"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-13.json",
+        "bytes": 6967,
+        "sha256": "60650e27ec50c7a5a9254a810272c5ed0a46373bb220074adb31ab68262fb227"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-14.json",
+        "bytes": 6963,
+        "sha256": "a49729fab14309c3df2166f9b456fe8ad7dd738c678dc2aec4188d210dc2832b"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-15.json",
+        "bytes": 6948,
+        "sha256": "e89e99d0f82d2f2405baa98a7c91dbf36645c66163e3a295e60476a25fafa909"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-16.json",
+        "bytes": 6959,
+        "sha256": "a0f5dd0d7e2e65aabe42753aa226847a0aef334ee62e787c918a0dd74bed1fbc"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-17.json",
+        "bytes": 6958,
+        "sha256": "55a1d403bf661cf774eae5b7d809f059bd76b5d10213c704e32cc9ddeda8cc9d"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-18.json",
+        "bytes": 6964,
+        "sha256": "247d2a1f0caf444aa0d951d4f2339e4b9dd11eae8e86cb24e5e8b99b49e7b2b7"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-19.json",
+        "bytes": 6963,
+        "sha256": "852757ea535a99d8dfc2e3793079af8dd74721da381b47b29a72fc043938ff80"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-20.json",
+        "bytes": 6965,
+        "sha256": "2dacff8b9f746f3726c83d51a57aa2294912c0fa9fdc99d7c39aa4a24732c9b3"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-21.json",
+        "bytes": 6964,
+        "sha256": "2e100d39e7ac7e81ee24f2ac91224702e507095c54d4e8dab11a0667195ffbe3"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-22.json",
+        "bytes": 6950,
+        "sha256": "e5fb2ec511203e30713ea6b610a3d1a95de1c49c1c4c0209482e4626ec44816f"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/photo-23.json",
+        "bytes": 6980,
+        "sha256": "78db5dbf92b07d4260e6551a9e440c69c4f9a134cceabb698d71b321bcada33a"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/report.json",
+        "bytes": 207210,
+        "sha256": "25f488a05c0e7463e0a47eeadc4f85741e79110ae52de70f4995d5b960f8f7ac"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/run.json",
+        "bytes": 6505,
+        "sha256": "a299de6c56fd94563e9d99ca8f92ae185d730ce028bb7aa4f12e7b1ea207d9de"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/__init__.py",
+        "bytes": 67,
+        "sha256": "d192c2f727142104598fafaaab528a8f10f835bbfc6190a6fbd878b14a2bca8d"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/baseline.py",
+        "bytes": 11464,
+        "sha256": "7364b55d01ac79d7cefcd6895b9ea2beeaf05d8f9daf153af2cca4b44a47f1a6"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/bitstream.py",
+        "bytes": 2154,
+        "sha256": "d4fab703b69c949e4297618877e964008b7a5edafc420c52fcb4635016a1db3d"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/evaluate.py",
+        "bytes": 13325,
+        "sha256": "7aeb40481468f8a601c28b7e5abf81dc38eda1920646a777fea6705f72c0fee0"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/native_analysis.py",
+        "bytes": 7798,
+        "sha256": "09d47acafbf46f179efbff115471b0e6211a7c09beaca249f3495987ba2a6f1f"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/native_evaluate.py",
+        "bytes": 11168,
+        "sha256": "696086472bdd7b13b99f5b2dd7078f5d9760e78b8553b90fd8761921bd18698c"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/native_runtime.py",
+        "bytes": 3691,
+        "sha256": "0d9e70e103b578374f602e9bd75a548d5a76014ecd0199c75bb16db889f0d23b"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/protocol.py",
+        "bytes": 2280,
+        "sha256": "14c83681441ee15b77bb2ba87c1b0660ab2aad9f658930fabe8707d1c06b1f72"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/stage_corpus.py",
+        "bytes": 5716,
+        "sha256": "18d8e7e2382e5efa8c3ca1a4a281911374ae3655949cc1dedd6104418e9d6a52"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/stage_study.py",
+        "bytes": 9743,
+        "sha256": "702a58f060cae17ca67b4b59dbbb8ea9a55a7bf647b84a02ee716c784b2404d4"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/validation.py",
+        "bytes": 2682,
+        "sha256": "73b85b9c2d48a2ed349b5c71127112c92b806484fe35e779f5375fa1db9bc658"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_bench/variants.py",
+        "bytes": 3024,
+        "sha256": "7e1e584afc5f674a7d588d3ed97100edfd9b7be8dabcdb696d49736909e482ce"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_codec/__init__.py",
+        "bytes": 181,
+        "sha256": "1f73c8cf20079a9ebf3fdd7a547c5d53f8054412c32f2573245087a418c007b7"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_codec/__main__.py",
+        "bytes": 1511,
+        "sha256": "1e417e37ef399755660e064d3ac24e8c9ad59afff334f1cc1c4d5f05688f43ab"
+      },
+      {
+        "path": "results/shared-codec-kodak-v1/source-snapshot/hpcm_codec/session.py",
+        "bytes": 8626,
+        "sha256": "d12c741e5c47a03d68828998e8721e645d84774d8cfc51e534c5cc7672be82ea"
+      }
+    ]
+  },
+  "archive_verification": "all member sizes and digests verified after packing"
+}

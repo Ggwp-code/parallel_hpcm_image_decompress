@@ -3,12 +3,14 @@ import fcntl
 import json
 import mimetypes
 import threading
-from contextlib import contextmanager
+import uuid
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
+from hpcm_demo import photos
 from hpcm_demo.recording import load_session, write_run
 
 PAGE_DIR = Path(__file__).resolve().parent / "page"
@@ -62,18 +64,72 @@ def load_evidence(paths) -> dict:
     return out
 
 
+DATASETS = ("clic", "tecnick")
+RUNG_IDS = ("stock", "native", "overlap", "tiles512-1", "tiles512-4", "tiles256-4", "fp16")  # same ids as ladder.RUNGS
+WORKER_COUNTS = (1, 2, 3, 4)
+
+
 @dataclass
 class DemoState:
     session_dir: Path
-    runners: dict | None  # act -> () -> (data, files, meta); None in replay mode
+    jobs: dict | None  # kind -> fn(params, progress, emit) -> (kind, data, files, meta) | None; None in replay mode
     evidence: dict
     lock_path: Path
     page_dir: Path = PAGE_DIR
     run_lock: threading.Lock = field(default_factory=threading.Lock)
+    store: dict = field(default_factory=dict)  # job id -> status, in memory only
 
 
 def _session_body(state):
-    return {"mode": "live" if state.runners is not None else "replay", "session": load_session(state.session_dir)}
+    return {"mode": "live" if state.jobs is not None else "replay", "session": load_session(state.session_dir)}
+
+
+def _item(dataset, stem):
+    return next((i for i in photos.catalog(dataset) if i["stem"] == stem), None) if dataset in DATASETS else None
+
+
+def _check_params(p):
+    """Raise ValueError for a job request the catalogue or rung list does not know."""
+    if not isinstance(p, dict):
+        raise ValueError("body must be a JSON object")
+    kind = p.get("kind")
+    if kind in ("prepare", "race"):
+        if _item(p.get("dataset"), p.get("stem")) is None:
+            raise ValueError("unknown dataset or photo")
+    if kind == "race":
+        r = p.get("rungs")
+        if not isinstance(r, list) or not r or any(x not in RUNG_IDS for x in r):
+            raise ValueError("unknown rung")
+    elif kind == "kodak":
+        w = p.get("workers")
+        if not isinstance(w, list) or not w or any(x not in WORKER_COUNTS for x in w):
+            raise ValueError("unknown worker count")
+    elif kind != "prepare":
+        raise ValueError("unknown kind")
+
+
+def _run_job(state, job, params, stack):
+    steps = job["steps"]
+
+    def progress(label, st, ms):
+        row = next((r for r in steps if r["label"] == label), None)
+        if row is None:
+            steps.append(row := {"label": label, "state": "pending", "ms": None})
+        row["state"], row["ms"] = st, ms
+
+    def emit(part):
+        job["partial"].setdefault("rungs" if params["kind"] == "race" else "runs", []).append(part)
+
+    try:
+        with stack:
+            out = state.jobs[params["kind"]](params, progress, emit)
+            if out is not None:
+                write_run(state.session_dir, *out)
+        job["state"] = "done"
+    except Exception as e:
+        job["error"], job["state"] = f"{type(e).__name__}: {e}", "failed"
+    finally:
+        state.run_lock.release()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,6 +167,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, _session_body(state))
             except Exception as e:
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
+        elif path == "/api/photos":
+            ds = parse_qs(urlsplit(self.path).query).get("dataset", [""])[0]
+            if ds not in DATASETS:
+                return self._send(404, {"error": "not found"})
+            done = {p.stem for p in (state.session_dir / "files" / ds).glob("*.json")}
+            self._send(200, [{"stem": i["stem"], "path": i["path"], "hw": i["hw"],
+                              "thumb": f"/thumbs/{ds}/{i['stem']}.jpg", "prepared": i["stem"] in done}
+                             for i in photos.catalog(ds)])
+        elif path.startswith("/thumbs/") and path.endswith(".jpg") and path.count("/") == 3:
+            _, _, ds, name = path.split("/")
+            item = _item(ds, name[:-4])
+            try:
+                return self._file(state.session_dir, photos.thumbnail(item, state.session_dir / "thumbs" / ds).relative_to(state.session_dir)) if item else self._send(404, {"error": "not found"})
+            except (ValueError, OSError) as e:
+                self._send(404, {"error": str(e)})
+        elif path.startswith("/api/jobs/"):
+            job = state.store.get(path[len("/api/jobs/"):])
+            self._send(200, job) if job else self._send(404, {"error": "not found"})
         elif path == "/api/evidence":
             self._send(200, state.evidence)
         elif path.startswith("/files/"):
@@ -120,22 +194,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         state, path = self.server.state, unquote(urlsplit(self.path).path)
-        act = path[len("/api/run/"):] if path.startswith("/api/run/") else None
-        if state.runners is None or act not in state.runners:
+        if state.jobs is None or path != "/api/jobs":
             return self._send(404, {"error": "not found"})
+        try:
+            params = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            _check_params(params)
+        except ValueError as e:  # includes bad JSON
+            return self._send(400, {"error": str(e)})
         if not state.run_lock.acquire(blocking=False):
             return self._send(409, {"error": "busy"})
+        stack = ExitStack()
         try:
-            with gpu_lock(state.lock_path):
-                data, files, meta = state.runners[act]()
-            write_run(state.session_dir, act, data, files, meta)
+            stack.enter_context(gpu_lock(state.lock_path))  # held by the job thread until the job ends
         except GpuBusy:
-            return self._send(503, {"error": "gpu busy", "replay": True})
-        except Exception as e:
-            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
-        finally:
             state.run_lock.release()
-        self._send(200, _session_body(state))
+            return self._send(503, {"error": "gpu busy", "replay": True})
+        job_id = uuid.uuid4().hex
+        job = state.store[job_id] = {"id": job_id, "kind": params["kind"], "state": "running", "steps": [],
+                                     "partial": {}, "error": None}
+        threading.Thread(target=_run_job, args=(state, job, params, stack), daemon=True).start()
+        self._send(202, {"id": job_id})
 
 
 def make_server(state: DemoState, port: int = 0) -> ThreadingHTTPServer:

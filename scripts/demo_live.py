@@ -1,4 +1,4 @@
-"""One command for the live demo: opens a browser page; each Run click is a real GPU measurement.
+"""One command for the live demo: opens a browser page; each pick or race is a real GPU measurement.
 
 --replay DIR serves a saved session with no GPU; --export DIR --out FILE writes one offline HTML file.
 """
@@ -46,22 +46,38 @@ def main():
     if args.replay:
         state = DemoState(args.replay, None, evidence, LOCK)
     else:
-        from hpcm_demo import measure
+        from hpcm_demo import ladder, reference
         from hpcm_parallel.scheduler import ParallelDecoder
         from hpcm_research.session import ResearchHpcmSession
         try:
             with gpu_lock(LOCK):  # all GPU work, including the CUDA context, happens under the lock
                 session_dir = new_session_dir(ROOT / 'results')
-                session = ResearchHpcmSession(measure.CHECKPOINT)
-                decoder = ParallelDecoder(session, measure.WORKERS)
-                data = measure.prepare(session, decoder, session_dir / 'files')
+                session = ResearchHpcmSession(ladder.CHECKPOINT)
+                decoders = {w: ParallelDecoder(session, w) for w in (1, 2, 3, 4)}
         except GpuBusy:
             sys.exit(f'GPU is busy ({LOCK} is held); use --replay DIR instead.')
-        runners = {
-            'race': lambda: (*measure.measure_race(session, decoder, data['kodak']), measure.meta(session)),
-            'tiles': lambda: (*measure.measure_tiles(session, decoder, data['clic']), measure.meta(session)),
-        }
-        state = DemoState(session_dir, runners, evidence, LOCK)
+        files, prepared = session_dir / 'files', {}
+
+        def prep(p, progress):
+            key = (p['dataset'], p['stem'])
+            if key not in prepared:  # one photo kept: its original tensor is large
+                prepared.clear()
+                prepared[key] = ladder.prepare_photo(session, p['dataset'], p['stem'], files, progress)
+            return prepared[key]
+
+        def race(p, progress, emit):
+            prep_ = prep(p, progress)
+            ticks = reference.photo_ticks(p['dataset'], prep_['item']['path'], ROOT / 'results')
+            data, out = ladder.race(session, decoders, prep_, p['rungs'], ticks, progress, emit)
+            return 'race', data, out, ladder.meta(session)
+
+        def kodak(p, progress, emit):
+            data, out = ladder.kodak(session, decoders, files, p['workers'], reference.kodak_ticks(evidence['kodak']),
+                                     progress, emit)
+            return 'kodak', data, out, ladder.meta(session)
+
+        state = DemoState(session_dir, {'prepare': lambda p, pr, em: prep(p, pr) and None, 'race': race, 'kodak': kodak},
+                          evidence, LOCK)
     srv = make_server(state, args.port)
     url = f'http://127.0.0.1:{srv.server_address[1]}/'
     print(f'demo at {url}  (session {state.session_dir})', flush=True)

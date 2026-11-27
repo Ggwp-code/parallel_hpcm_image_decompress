@@ -2,28 +2,34 @@ import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
+from hpcm_demo.photos import catalog
 from hpcm_demo.recording import load_session
 from hpcm_demo.server import DemoState, evidence_paths, gpu_lock, load_evidence, make_server
 
-PNG = b"\x89PNG\r\n\x1a\n"  # HTTP-boundary fixture bytes only, never decoder output
+JPG = b"\xff\xd8\xff\xd9"  # HTTP-boundary fixture bytes only, never decoder output
 
 
-def race_runner():
-    data = {"workers": 4, "serial_wall_ms": 2.0, "parallel_wall_ms": 1.0, "identical": 1,
-            "photos": [{"id": 1, "thumb": "race/thumb-01.png"}], "phases": []}
-    return data, {"race/thumb-01.png": PNG}, {"gpu": "fixture"}
+def fixture_job(params, progress, emit):
+    progress("step one", "running", None)
+    progress("step one", "done", 1.5)
+    emit({"id": "overlap", "ms": 1.5})
+    return "race", {"photo": {"stem": "x"}, "rungs": [], "anatomy": {}, "seams": []}, {"rungs/overlap.jpg": JPG}, {"gpu": "fixture"}
+
+
+RACE = {"kind": "race", "dataset": "clic", "stem": "", "rungs": ["overlap"]}
 
 
 class ServerCase(unittest.TestCase):
-    def start(self, runners):
+    def start(self, jobs):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
         (tmp / "session").mkdir()
         (tmp / "secret.txt").write_text("secret")
-        state = DemoState(tmp / "session", runners, {"e": None}, tmp / "lock" / "gpu.lock")
+        state = DemoState(tmp / "session", jobs, {"e": None}, tmp / "lock" / "gpu.lock")
         srv = make_server(state)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -31,50 +37,113 @@ class ServerCase(unittest.TestCase):
         self.state, self.port = state, srv.server_address[1]
         return state
 
-    def req(self, method, path):
+    def req(self, method, path, body=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        c.request(method, path)
+        c.request(method, path, json.dumps(body) if body is not None else None)
         r = c.getresponse()
         body = r.read()
         c.close()
         return r.status, body
 
-    def test_run_refused_while_gpu_lock_held(self):
-        calls = []
-        self.start({"race": lambda: calls.append(1) or race_runner()})
-        with gpu_lock(self.state.lock_path):
-            status, body = self.req("POST", "/api/run/race")
-        self.assertEqual(status, 503)
-        self.assertEqual(json.loads(body), {"error": "gpu busy", "replay": True})
-        self.assertEqual(calls, [])
-        self.assertEqual(self.req("GET", "/api/evidence")[0], 200)  # still responsive
+    def post(self, **over):
+        return self.req("POST", "/api/jobs", {**RACE, "stem": catalog("clic")[0]["stem"], **over})
 
-    def test_second_run_while_busy_is_409(self):
+    def wait(self, jid):
+        for _ in range(500):
+            got = json.loads(self.req("GET", f"/api/jobs/{jid}")[1])
+            if got["state"] != "running":
+                return got
+            time.sleep(0.01)
+        self.fail("job did not finish")
+
+    def test_job_lifecycle(self):
+        release = threading.Event()
+
+        def job(params, progress, emit):
+            progress("step one", "running", None)
+            emit({"id": "overlap"})
+            release.wait(10)
+            return fixture_job(params, progress, emit)
+
+        self.start({"race": job})
+        status, body = self.post()
+        self.assertEqual(status, 202)
+        jid = json.loads(body)["id"]
+        for _ in range(500):
+            mid = json.loads(self.req("GET", f"/api/jobs/{jid}")[1])
+            if mid["partial"]:
+                break
+            time.sleep(0.01)
+        self.assertEqual((mid["state"], mid["steps"], mid["partial"]),
+                         ("running", [{"label": "step one", "state": "running", "ms": None}], {"rungs": [{"id": "overlap"}]}))
+        release.set()
+        done = self.wait(jid)
+        self.assertEqual((done["state"], done["error"], done["steps"][0]["state"]), ("done", None, "done"))
+        self.assertEqual(json.loads(self.req("GET", "/api/session")[1])["session"]["races"][0]["rungs"], [])
+        self.assertEqual(self.req("GET", "/api/jobs/nope")[0], 404)
+
+    def test_failed_job_reports_error(self):
+        def job(*a):
+            raise RuntimeError("out of memory")
+
+        self.start({"race": job})
+        got = self.wait(json.loads(self.post()[1])["id"])
+        self.assertEqual((got["state"], got["error"]), ("failed", "RuntimeError: out of memory"))
+        self.assertEqual(self.post()[0], 202)  # lock released
+
+    def test_second_job_while_running_is_409(self):
         started, release, calls = threading.Event(), threading.Event(), []
 
-        def runner():
+        def job(params, progress, emit):
             calls.append(1)
             started.set()
             release.wait(10)
-            return race_runner()
 
-        self.start({"race": runner})
-        first = []
-        t = threading.Thread(target=lambda: first.append(self.req("POST", "/api/run/race")))
-        t.start()
+        self.start({"race": job})
+        jid = json.loads(self.post()[1])["id"]
         self.assertTrue(started.wait(10))
-        status, body = self.req("POST", "/api/run/race")
+        status, body = self.post(rungs=["fp16"])
         release.set()
-        t.join(10)
+        self.wait(jid)
         self.assertEqual((status, json.loads(body)), (409, {"error": "busy"}))
-        self.assertEqual(first[0][0], 200)
         self.assertEqual(len(calls), 1)
 
-    def test_replay_mode_cannot_run(self):
+    def test_gpu_lock_held_is_503_and_no_job(self):
+        calls = []
+        self.start({"race": lambda *a: calls.append(1)})
+        with gpu_lock(self.state.lock_path):
+            status, body = self.post()
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(body), {"error": "gpu busy", "replay": True})
+        self.assertEqual((calls, self.state.store), ([], {}))
+        self.assertEqual(self.req("GET", "/api/evidence")[0], 200)
+        self.assertEqual(self.post()[0], 202)  # run lock was released
+
+    def test_bad_rung_or_photo_is_400(self):
+        self.start({"race": fixture_job, "prepare": fixture_job, "kodak": fixture_job})
+        for over in ({"rungs": ["nope"]}, {"rungs": []}, {"stem": "nope"}, {"dataset": "kodak"}, {"kind": "zzz"}):
+            self.assertEqual(self.post(**over)[0], 400, over)
+        self.assertEqual(self.req("POST", "/api/jobs", {"kind": "kodak", "workers": [5]})[0], 400)
+        self.assertEqual(self.req("POST", "/api/jobs", [1])[0], 400)
+        self.assertEqual(self.state.store, {})
+
+    def test_replay_mode_jobs_404(self):
         self.start(None)
         self.assertEqual(json.loads(self.req("GET", "/api/evidence")[1]), {"e": None})
-        self.assertEqual(self.req("POST", "/api/run/race")[0], 404)
+        self.assertEqual(self.post()[0], 404)
         self.assertEqual(json.loads(self.req("GET", "/api/session")[1])["mode"], "replay")
+
+    def test_photos_and_thumbs(self):
+        self.start(None)
+        status, body = self.req("GET", "/api/photos?dataset=clic")
+        photos = json.loads(body)
+        self.assertEqual((status, len(photos)), (200, 41))
+        self.assertEqual(photos[0]["thumb"], f"/thumbs/clic/{photos[0]['stem']}.jpg")
+        self.assertFalse(photos[0]["prepared"])
+        status, jpg = self.req("GET", photos[0]["thumb"])
+        self.assertEqual((status, jpg[:2]), (200, b"\xff\xd8"))
+        self.assertEqual(self.req("GET", "/thumbs/clic/nope.jpg")[0], 404)
+        self.assertEqual(self.req("GET", "/api/photos?dataset=zzz")[0], 404)
 
     def test_files_route_blocks_traversal(self):
         self.start(None)
@@ -83,18 +152,6 @@ class ServerCase(unittest.TestCase):
         for p in ("/files/../../etc/passwd", "/files/../secret.txt", "/files/%2e%2e/secret.txt",
                   "/files/%2e%2e/%2e%2e/etc/passwd"):
             self.assertEqual(self.req("GET", p)[0], 404, p)
-
-    def test_session_reflects_latest_run(self):
-        self.start({"race": race_runner})
-        self.req("POST", "/api/run/race")
-        status, body = self.req("POST", "/api/run/race")
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["session"], load_session(self.state.session_dir))
-        _, body = self.req("GET", "/api/session")
-        got = json.loads(body)
-        self.assertEqual(got["mode"], "live")
-        self.assertEqual(got["session"]["race"]["photos"][0]["thumb"], "run-02-race/race/thumb-01.png")
-
 
     def test_nul_in_files_path_is_404(self):
         self.start(None)

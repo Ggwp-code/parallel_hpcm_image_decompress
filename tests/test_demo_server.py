@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from hpcm_demo.recording import load_session
-from hpcm_demo.server import DemoState, gpu_lock, make_server
+from hpcm_demo.server import DemoState, gpu_lock, load_evidence, make_server
 
 PNG = b"\x89PNG\r\n\x1a\n"  # HTTP-boundary fixture bytes only, never decoder output
 
@@ -72,6 +72,7 @@ class ServerCase(unittest.TestCase):
 
     def test_replay_mode_cannot_run(self):
         self.start(None)
+        self.assertEqual(json.loads(self.req("GET", "/api/evidence")[1]), {"e": None})
         self.assertEqual(self.req("POST", "/api/run/race")[0], 404)
         self.assertEqual(json.loads(self.req("GET", "/api/session")[1])["mode"], "replay")
 
@@ -93,6 +94,22 @@ class ServerCase(unittest.TestCase):
         got = json.loads(body)
         self.assertEqual(got["mode"], "live")
         self.assertEqual(got["session"]["race"]["photos"][0]["thumb"], "run-02-race/race/thumb-01.png")
+
+
+class EvidenceCase(unittest.TestCase):
+    def test_classified_by_content_and_errors(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        a, b, c = d / "x.json", d / "y.json", d / "z.json"
+        a.write_text('{"splits": {}}')
+        b.write_text('{"datasets": {}}')
+        c.write_text('{"other": 1}')
+        self.assertEqual(load_evidence([b, a, d / "missing.json"]), {"kodak": {"splits": {}}, "tiles": {"datasets": {}}})
+        self.assertEqual(load_evidence([d / "missing.json"]), {"kodak": None, "tiles": None})
+        with self.assertRaises(ValueError):
+            load_evidence([c])
+        with self.assertRaises(ValueError):
+            load_evidence([a, a])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
 --replay DIR serves a saved session with no GPU; --export DIR --out FILE writes one offline HTML file.
 """
 import argparse
-import json
 from pathlib import Path
 import sys
 import webbrowser
@@ -13,18 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from hpcm_demo.recording import export_html, new_session_dir
-from hpcm_demo.server import PAGE_DIR, DemoState, GpuBusy, gpu_lock, make_server
+from hpcm_demo.server import PAGE_DIR, DemoState, GpuBusy, gpu_lock, load_evidence, make_server
 
 LOCK = ROOT / '.superpowers' / 'gpu.lock'
 EVIDENCE = ['results/parallel-decoding-aggregate-20261127.json', 'results/tiled-decoding-aggregate-20261127.json']
-
-
-def load_evidence(files):
-    out = {}
-    for f in files:
-        p = Path(f) if Path(f).is_absolute() else ROOT / f
-        out[p.name] = json.loads(p.read_text()) if p.is_file() else None
-    return out
 
 
 def main():
@@ -41,7 +32,10 @@ def main():
         ap.error('--export and --out go together')
     if args.export and args.replay:
         ap.error('--export and --replay are exclusive')
-    evidence = load_evidence(args.evidence)
+    try:
+        evidence = load_evidence(p if p.is_absolute() else ROOT / p for p in map(Path, args.evidence))
+    except ValueError as e:
+        sys.exit(str(e))
 
     if args.export:
         print(export_html(args.export, evidence, PAGE_DIR, args.out))

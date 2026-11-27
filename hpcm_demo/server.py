@@ -34,6 +34,22 @@ def gpu_lock(path: Path):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def load_evidence(paths) -> dict:
+    """Classify aggregate JSON files by content: `splits` = Kodak, `datasets` = tiles. Missing files are skipped."""
+    out = {"kodak": None, "tiles": None}
+    for p in map(Path, paths):
+        if not p.is_file():
+            continue
+        agg = json.loads(p.read_text())
+        kind = "kodak" if "splits" in agg else "tiles" if "datasets" in agg else None
+        if kind is None:
+            raise ValueError(f"{p}: not a recognised aggregate (no top-level 'splits' or 'datasets')")
+        if out[kind] is not None:
+            raise ValueError(f"{p}: second {kind} aggregate")
+        out[kind] = agg
+    return out
+
+
 @dataclass
 class DemoState:
     session_dir: Path

@@ -10,3 +10,6 @@ __pycache__/
 artifacts/
 *.egg-info/
 build/
+/.playwright-mcp/
+/.superpowers/
+/paru/

@@ -1,4 +1,6 @@
-# SDD ledger — plan: docs/superpowers/plans/2026-11-06-shared-codec.md
+# Shared Codec Integration Progress
+
+See the [integration contract](../../NEXT_INTEGRATION.md) and [final evidence](../../shared-codec-evidence.md).
 
 - Spec approved by user: start the changes in NEXT_INTEGRATION.md.
 - Source baseline: b556b996a6509b200c3c7bc4723d067dfd7bcb2f, baseline/hpcm-foundation-2026-11-06.

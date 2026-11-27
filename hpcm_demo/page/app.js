@@ -12,6 +12,7 @@ const DATASETS = {clic: 'CLIC', tecnick: 'Tecnick', kodak: 'Kodak'};
 
 let mode = 'replay', session = {}, evidence = {kodak: null, tiles: null}, busy = false;
 let act = 0, anim = null, view = {}, split = 'reporting';
+let fresh = null;  // the act whose recording came back from a Run click (HTTP 200) on this page; only it is "just now"
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -23,7 +24,15 @@ const src = p => esc(url(p));
 const secs = ms => (ms / 1000).toFixed(2) + ' s';
 const pct = (v, T) => (100 * v / T).toFixed(3) + '%';
 const fx = v => v.toFixed(2) + 'x';
+const val = x => num(x) ? x : NA;  // never print a literal "undefined"
 const records = n => `FAILED (${n} ${n === 1 ? 'record' : 'records'})`;
+const failText = v => {
+  const n = Array.isArray(v.failures) ? v.failures.length : 0;
+  return (n ? records(n) : 'FAILED') + (v.invalid ? ': ' + esc(v.invalid) : '');
+};
+const muted = (list, kind = 'Warning') => (Array.isArray(list) ? list : []).map(w => `<p class="muted">${kind}: ${esc(w)}</p>`).join('');
+// lane count from the recording, else from the worker ids it holds; 0 means no lanes can be drawn
+const laneCount = (workers, ids) => num(workers) ? workers : Math.max(-1, ...ids.filter(num)) + 1;
 const sections = () => $$('main > section');
 
 async function getJSON(path) {
@@ -54,7 +63,7 @@ function play(T, tick, done) {
     const t = Math.min(Math.max(now - a.t0, 0), T);
     tick(t);
     if (t < T) a.raf = requestAnimationFrame(frame);
-    else { anim = null; done(); }
+    else { anim = null; if (!busy) say(''); done(); }  // a fallback note lasts only for its replay
   };
   tick(0);
   a.raf = requestAnimationFrame(frame);
@@ -66,6 +75,7 @@ function axisStep(T) {
 
 // labels: one per lane; bars: {lane, a, b, color?, cls?} in ms on the shared clock of length T
 function lanes(labels, bars, T, legend) {
+  if (!labels.length) return `<p class="muted">worker lanes ${NA}</p>`;
   const n = labels.length, step = axisStep(T);
   const ticks = [];
   for (let v = 0; v < T * 0.97; v += step) ticks.push(`<span style="left:${pct(v, T)}">${(v / 1000).toFixed(step < 1000 ? 1 : 0)} s</span>`);
@@ -93,8 +103,8 @@ function empty(el, what) {
 
 // Replay and export never claim "just now". load_session keeps only the newest run's meta, so the time is
 // stated as the session's latest recording, which stays true when the other act was recorded later.
-function sentence() {
-  if (mode === 'live') return LIVE_SENTENCE;
+function sentence(which) {
+  if (mode === 'live' && fresh === which) return LIVE_SENTENCE;
   const m = session.meta || {};
   return `Both runs were measured${m.gpu ? ' on ' + esc(m.gpu) : ''}, one after the other, and are shown side by side on a shared clock.` +
     (m.created ? ` Latest recording in this session: ${esc(String(m.created).replace('T', ' '))}.` : '');
@@ -118,14 +128,14 @@ function renderRace(el) {
     r.photos.every(p => Array.isArray(p.serial) && Array.isArray(p.parallel));
   if (!ok) return empty(el, 'race');
   const n = r.photos.length, T = Math.max(r.serial_wall_ms, r.parallel_wall_ms);
-  const workers = num(r.workers) ? r.workers : 4;
-  const grid = r.photos.map(p => `<div class="slot"><span>${esc(p.id)}</span><img alt="" src="${src(p.thumb)}"></div>`).join('');
+  const lanesN = laneCount(r.workers, r.photos.map(p => p.worker));
+  const grid = r.photos.map(p => `<div class="slot"><span>${esc(p.id == null ? '' : p.id)}</span><img alt="" src="${src(p.thumb)}"></div>`).join('');
   const meter = `<p class="meter"><b class="clock">0.00 s</b><span class="count">0/${n}</span><span class="fin"></span></p>`;
   const serialBars = r.photos.map(p => ({lane: 0, a: p.serial[0], b: p.serial[1], color: SERIAL, cls: 'edge'}));
   const phaseBars = (r.phases || []).map(([ph, , w, a, b]) => ({lane: w, a, b, color: (PHASES[ph] || [0, '#555'])[1]}));
   const photoEdges = r.photos.filter(p => num(p.worker)).map(p => ({lane: p.worker, a: p.parallel[0], b: p.parallel[1], cls: 'edge'}));
   const phaseLegend = Object.values(PHASES).map(([name, c]) => `<span><i style="background:${c}"></i>${name}</span>`).join('');
-  const workerNames = Array.from({length: workers}, (_, k) => `worker ${k + 1}`);
+  const workerNames = Array.from({length: lanesN}, (_, k) => `worker ${k + 1}`);
   const ips = ms => (n / (ms / 1000)).toFixed(2) + ' img/s';
   el.innerHTML = `
     <p class="sub">${n} Kodak photos, decoded both ways. Outlined slots are being decoded; a photo appears when its decode ends.</p>
@@ -136,7 +146,7 @@ function renderRace(el) {
         ${lanes(['serial'], serialBars, T, '<span><i style="background:' + SERIAL + '"></i>one bar per photo</span>')}
       </div>
       <div class="panel" data-side="parallel">
-        <h2>Parallel: ${esc(workers)} workers, same GPU</h2>
+        <h2>Parallel: ${num(r.workers) ? r.workers + ' workers' : 'workers ' + NA}, same GPU</h2>
         <div class="grid">${grid}</div>${meter}
         ${lanes(workerNames, phaseBars.concat(photoEdges), T, phaseLegend)}
       </div>
@@ -147,7 +157,7 @@ function renderRace(el) {
         <p><span>Parallel</span> <b>${secs(r.parallel_wall_ms)}</b> <span>${ips(r.parallel_wall_ms)}</span></p>
         <p class="gain"><b>${fx(r.serial_wall_ms / r.parallel_wall_ms)}</b> <span>speedup on this run</span></p>
       </div>
-      <p class="said">${sentence()}</p>
+      <p class="said">${sentence('race')}</p>
       <p class="check"><button type="button" class="primary" data-check>Check pixels</button><span class="verdict"></span></p>
     </div>`;
   $('[data-check]', el).onclick = () => pixels(el, r);
@@ -182,6 +192,7 @@ function pixels(el, r) {
   panel.classList.toggle('diffs', view.pixels);
   $('[data-check]', el).textContent = view.pixels ? 'Show photos' : 'Check pixels';
   $('.verdict', el).innerHTML = !view.pixels ? '' : num(r.identical)
+    // "50x" is the diff scale in hpcm_demo/measure.py: ((serial - parallel).abs() * 50).clamp(0, 1)
     ? `<b>${r.identical}/${r.photos.length} identical (torch.equal on the decoded tensors)</b>` +
       `<span>Right grid: |serial - parallel| per photo, amplified 50x. Black means no difference; the images only illustrate the check.</span>`
     : `<b>identity check ${NA}</b>`;
@@ -191,14 +202,15 @@ function pixels(el, r) {
 
 function renderTiles(el) {
   const d = session.tiles;
-  const ok = d && Array.isArray(d.hw) && d.whole && d.tiled && d.whole.wall_ms > 0 && d.tiled.wall_ms > 0 &&
+  const ok = d && Array.isArray(d.hw) && d.hw.length === 2 && d.hw.every(v => v > 0) && d.whole && d.tiled &&
+    d.whole.wall_ms > 0 && d.tiled.wall_ms > 0 &&
     Array.isArray(d.tiled.tiles);
   if (!ok) return empty(el, 'tiles');
   const [H, W] = d.hw, tiles = d.tiled.tiles, T = Math.max(d.whole.wall_ms, d.tiled.wall_ms);
-  const workers = num(d.workers) ? d.workers : 4;
+  const lanesN = laneCount(d.workers, tiles.map(t => t.worker));
   const name = String(d.image || '').split('/').pop();
   const covers = tiles.map(t => `<div class="cover" style="left:${pct(t.left, W)};top:${pct(t.top, H)};` +
-    `width:${pct(t.w, W)};height:${pct(t.h, H)}"><b>worker ${esc(t.worker + 1)}</b></div>`).join('');
+    `width:${pct(t.w, W)};height:${pct(t.h, H)}"><b>worker ${num(t.worker) ? t.worker + 1 : NA}</b></div>`).join('');
   const tileBars = tiles.map(t => ({lane: t.worker, a: t.start_ms, b: t.end_ms, color: SLATE, cls: 'edge'}));
   el.innerHTML = `
     <p class="sub">CLIC photo${name ? ' ' + esc(name) : ''}, ${W} x ${H} px. Each tile appears when its decode ends.</p>
@@ -211,10 +223,10 @@ function renderTiles(el) {
         ${lanes(['whole'], [{lane: 0, a: 0, b: d.whole.wall_ms, color: SERIAL}], T, '')}
       </div>
       <div class="panel" data-side="tiled">
-        <h2>Tiled: ${esc(d.tile)} px tiles, ${esc(workers)} workers, same GPU</h2>
+        <h2>Tiled: ${val(d.tile)} px tiles, ${num(d.workers) ? d.workers + ' workers' : 'workers ' + NA}, same GPU</h2>
         <div class="frame" style="--ar:${W / H}"><img class="pic on" alt="Tiled decode" src="${src(d.tiled.img)}">${covers}</div>
         <p class="meter"><b class="clock">0.00 s</b><span class="count">0/${tiles.length} tiles</span><span class="fin"></span></p>
-        ${lanes(Array.from({length: workers}, (_, k) => `worker ${k + 1}`), tileBars, T, '')}
+        ${lanes(Array.from({length: lanesN}, (_, k) => `worker ${k + 1}`), tileBars, T, '')}
       </div>
     </div>
     <div class="end">
@@ -225,7 +237,7 @@ function renderTiles(el) {
         <p>${Array.isArray(d.seams) && d.seams.length
           ? '<button type="button" class="primary" data-seam>Zoom on a seam</button>' : `Seam crops ${NA}.`}</p>
       </div>
-      <p class="said">${sentence()}</p>
+      <p class="said">${sentence('tiles')}</p>
     </div>
     <div class="seamview" hidden></div>`;
   const seamBtn = $('[data-seam]', el);
@@ -258,27 +270,30 @@ function renderTiles(el) {
 function showSeam(el, d, k) {
   stop();
   view.seam = true;
-  const s = d.seams[k], [H, W] = d.hw, size = num(s.size) ? s.size : 96;
-  const left = Math.min(Math.max(s.x - size / 2, 0), Math.max(W - size, 0));
+  const s = d.seams[k], [H, W] = d.hw, known = num(s.size) && num(s.x) && num(s.y);
+  const size = s.size, left = Math.min(Math.max(s.x - size / 2, 0), Math.max(W - size, 0));
   const top = Math.min(Math.max(s.y - size / 2, 0), Math.max(H - size, 0));
   const at = pct(s.x - left, size);
+  // without a recorded size the crop is scaled from the PNG's own width; boundary marks need the size, so they are left out
   const crop = (label, img) => `<figure><figcaption>${label}</figcaption>
-      <div class="crop" style="--s:${size}"><img alt="${label} crop" src="${src(img)}"><i class="mark up" style="left:${at}"></i><i class="mark down" style="left:${at}"></i></div></figure>`;
+      <div class="crop" style="--s:${known ? size : 0}"><img alt="${label} crop" src="${src(img)}"${known ? ''
+        : ' onload="this.parentNode.style.setProperty(\'--s\', this.naturalWidth)"'}>${known
+        ? `<i class="mark up" style="left:${at}"></i><i class="mark down" style="left:${at}"></i>` : ''}</div></figure>`;
   const w = d.whole, t = d.tiled;
   const bytes = x => num(x) ? x.toLocaleString('en-US') + ' bytes' : 'size ' + NA;
   const db = x => num(x) ? x.toFixed(2) + ' dB PSNR' : 'PSNR ' + NA;
   const dBytes = num(w.bytes) && num(t.bytes) ? ` (${t.bytes >= w.bytes ? '+' : ''}${(100 * (t.bytes - w.bytes) / w.bytes).toFixed(1)}%)` : '';
   const dDb = num(w.psnr_db) && num(t.psnr_db) ? ` (${t.psnr_db >= w.psnr_db ? '+' : ''}${(t.psnr_db - w.psnr_db).toFixed(2)} dB)` : '';
   const others = d.seams.length > 1 ? `<p class="pick">${d.seams.map((x, i) =>
-    `<button type="button" data-k="${i}" aria-pressed="${i === k}">Boundary at x = ${esc(x.x)}</button>`).join('')}</p>` : '';
+    `<button type="button" data-k="${i}" aria-pressed="${i === k}">Boundary at x = ${val(x.x)}</button>`).join('')}</p>` : '';
   const sv = $('.seamview', el);
   sv.innerHTML = `
     <div class="pair">
       ${crop('Whole file', s.whole)}${crop('Tiled file', s.tiled)}
       <figure class="where"><figcaption>Where on the photo</figcaption>
         <div class="frame" style="--ar:${W / H}"><img class="pic on" alt="" src="${src(t.img)}">
-          <i class="box" style="left:${pct(left, W)};top:${pct(top, H)};width:${pct(size, W)};height:${pct(size, H)}"></i></div>
-        <p class="muted">${size} px lossless PNG crops across the tile boundary at x = ${esc(s.x)} (marked), shown at 4x with no smoothing.</p>
+          ${known ? `<i class="box" style="left:${pct(left, W)};top:${pct(top, H)};width:${pct(size, W)};height:${pct(size, H)}"></i>` : ''}</div>
+        <p class="muted">${known ? size + ' px lossless PNG crops' : `Lossless PNG crops (crop size ${NA})`} across the tile boundary at x = ${val(s.x)}${known ? ' (marked)' : ''}, shown at up to 4x with no smoothing.</p>
         ${others}
       </figure>
     </div>
@@ -313,8 +328,12 @@ function kodakChart() {
     g += `<line class="grid" x1="${x(v)}" x2="${x(v)}" y1="${top}" y2="${bottom}"/>`;
     if (Math.abs(v * 2 - Math.round(v * 2)) < 1e-9) g += `<text class="tick" x="${x(v)}" y="${bottom + 18}" text-anchor="middle">${v.toFixed(1)}x</text>`;
   }
-  g += `<line class="base" x1="${x(1)}" x2="${x(1)}" y1="${top - 10}" y2="${bottom}"/>` +
-    `<text class="tick" x="${x(1) + 4}" y="${top - 14}">serial-session = 1.0x</text>` +
+  const base = rows.find(r => r.name === 'serial-session');
+  if (base && !base.failed) {
+    g += `<line class="base" x1="${x(1)}" x2="${x(1)}" y1="${top - 10}" y2="${bottom}"/>` +
+      `<text class="tick" x="${x(1) + 4}" y="${top - 14}">serial-session = 1.0x</text>`;
+  }
+  g +=
     ['speedup', 'img/s', 'p50 latency'].map((h, i) => `<text class="colh" x="${C[i]}" y="${top - 14}" text-anchor="end">${h}</text>`).join('');
   rows.forEach((r, i) => {
     const cy = top + i * rowH + rowH / 2, v = r.v;
@@ -322,7 +341,7 @@ function kodakChart() {
     g += `<text class="name ${r.kind}" x="${L}" y="${tag ? cy - 2 : cy + 5}" text-anchor="end">${esc(r.name)}</text>` +
       (tag ? `<text class="tag" x="${L}" y="${cy + 13}" text-anchor="end">${tag}</text>` : '');
     if (r.failed) {
-      g += `<text class="fail" x="${X0 + 6}" y="${cy + 5}">${records((v.failures || []).length)}${v.invalid ? ': ' + esc(v.invalid) : ''}</text>`;
+      g += `<text class="fail" x="${X0 + 6}" y="${cy + 5}">${failText(v)}</text>`;
       return;
     }
     if (!r.ok) {
@@ -339,13 +358,13 @@ function kodakChart() {
     g += `<text class="num ${r.kind}" x="${C[1]}" y="${cy + 5}" text-anchor="end">${isRange(tp) ? tp.median.toFixed(2) : NA}</text>` +
       `<text class="num ${r.kind}" x="${C[2]}" y="${cy + 5}" text-anchor="end">${isRange(p50) ? Math.round(p50.median) + ' ms' : NA}</text>`;
   });
-  const notes = [`${esc(sp.images)} photos (${split === 'reporting' ? 'reporting split' : 'development split, seen before'}).` +
+  const notes = [`${num(sp.images) ? sp.images + ' photos' : 'photo count ' + NA} (${split === 'reporting' ? 'reporting split' : 'development split, seen before'}).` +
     ' Bar: median across processes; whisker: min to max. Grey bars are controls.'];
   if (agg.incomplete) notes.push('The aggregate is marked incomplete.');
   if (Array.isArray(agg.failures) && agg.failures.length) notes.push(`${records(agg.failures.length)} across processes.`);
   return head + procLabel([['Kodak', agg.processes]]) +
     `<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Kodak speedup per variant">${g}</svg>` +
-    notes.map(t => `<p class="muted">${t}</p>`).join('');
+    notes.map(t => `<p class="muted">${t}</p>`).join('') + muted(agg.warnings);
 }
 
 function tileChart() {
@@ -358,7 +377,7 @@ function tileChart() {
       const label = `${DATASETS[ds] || ds}, ${ts} px tiles${d.incomplete ? ' (incomplete)' : ''}`;
       const v = t && t.variants && t.variants['tiled-4'];
       if (!v) notes.push(`${esc(label)}: tiled-4 ${NA}`);
-      else if (Array.isArray(v.failures)) notes.push(`${esc(label)}: tiled-4 ${records(v.failures.length)}`);
+      else if (Array.isArray(v.failures) || v.exact === false) notes.push(`${esc(label)}: tiled-4 ${failText(v)}`);
       else if (!isRange(v.speedup_vs_whole)) notes.push(`${esc(label)}: speedup ${NA}`);
       else if (!num(t.bd_rate_percent)) notes.push(`${esc(label)}: BD-rate undefined: ${esc(t.bd_rate_undefined || 'no reason recorded')}; speedup ${fx(v.speedup_vs_whole.median)}`);
       else {
@@ -370,7 +389,7 @@ function tileChart() {
   }
   let svg = '';
   if (pts.length) {
-    const Wd = 500, Hd = 370, X0 = 62, X1 = 476, Y0 = 22, Y1 = 306;
+    const Wd = 500, Hd = 336, X0 = 62, X1 = 476, Y0 = 20, Y1 = 274;
     const lo = Math.min(0, ...pts.map(p => p.bd)), hi = Math.max(1, ...pts.map(p => p.bd));
     const xs = [1, 2, 5, 10, 20, 50].find(s => (hi - lo) / s <= 6) || 100;
     const xmin = Math.floor(lo / xs) * xs, xmax = Math.ceil(hi * 1.12 / xs) * xs;
@@ -386,7 +405,7 @@ function tileChart() {
     }
     g += `<line class="base" x1="${X0}" x2="${X1}" y1="${y(1)}" y2="${y(1)}"/>` +
       `<text class="axt" x="${(X0 + X1) / 2}" y="${Hd - 14}" text-anchor="middle">BD-rate cost, % (larger file at the same quality)</text>` +
-      `<text class="axt" transform="translate(16 ${(Y0 + Y1) / 2}) rotate(-90)" text-anchor="middle">speedup vs whole-image decode (dashed: 1.0x)</text>`;
+      `<text class="axt" transform="translate(16 ${(Y0 + Y1) / 2}) rotate(-90)" text-anchor="middle">speedup vs whole (dashed: 1.0x)</text>`;
     for (const p of pts) {
       // label away from the dashed 1.0x line: above points that are faster, below points that are slower
       const px = x(p.bd), right = px < X1 - 90, ly = p.s.median >= 1 ? y(p.s.median) - 11 : y(p.s.median) + 24;
@@ -396,12 +415,15 @@ function tileChart() {
     }
     svg = `<svg viewBox="0 0 ${Wd} ${Hd}" role="img" aria-label="Tile speedup against BD-rate cost">${g}</svg>`;
   }
-  const sizes = Object.entries(agg.datasets).map(([ds, d]) => `${DATASETS[ds] || ds} ${esc(d && d.images)}`).join(', ');
+  const sizes = Object.entries(agg.datasets).map(([ds, d]) => `${DATASETS[ds] || ds} ${val(d && d.images)}`).join(', ');
   const counts = Object.entries(agg.datasets).map(([ds, d]) => [DATASETS[ds] || ds, d && num(d.processes) ? d.processes : agg.processes]);
   notes.unshift(`tiled-4 (4 workers); photos: ${sizes}. ` +
     'Point: median; whisker: min to max. Filled: 512 px tiles; hollow: 256 px.');
   if (Array.isArray(agg.failures) && agg.failures.length) notes.push(`${records(agg.failures.length)} in this aggregate.`);
-  return head + procLabel(counts) + (svg || `<p class="na">${NA}</p>`) + notes.map(t => `<p class="muted">${t}</p>`).join('');
+  const splitNotes = Object.entries(agg.datasets).filter(([, d]) => d && d.split_note)
+    .map(([ds, d]) => `${DATASETS[ds] || ds}: ${d.split_note}`);
+  return head + procLabel(counts) + (svg || `<p class="na">${NA}</p>`) + notes.map(t => `<p class="muted">${t}</p>`).join('') +
+    muted(agg.warnings) + muted(splitNotes, 'Note');
 }
 
 function renderResults(el) {
@@ -415,6 +437,7 @@ function renderResults(el) {
 
 function show(i) {
   stop();
+  if (!busy) say('');
   act = i;
   view = {};
   $$('.acts button').forEach((b, k) => b.setAttribute('aria-current', k === i ? 'step' : 'false'));
@@ -449,18 +472,21 @@ async function run(which) {
   busy = false;
   document.body.classList.remove('busy');
   $$('header button').forEach(b => { b.disabled = false; });
+  let note = '';
+  fresh = null;
   if (res && res.ok && body.session) {
     session = body.session;
-    say('');
+    fresh = which;
     meta();
   } else if (res && res.status === 503) {
-    say('GPU busy (another job holds it); showing the last recording');
+    note = 'GPU busy (another job holds it); showing the last recording';
   } else if (res && res.status === 409) {
-    say('A measurement is already running. Wait for it to finish, then press Run again.');
+    note = 'A measurement is already running. Wait for it to finish, then press Run again.';
   } else {
-    say(`The measurement failed: ${body.error || (res ? 'HTTP ' + res.status : 'no response')}. Showing the last recording.`);
+    note = `The measurement failed: ${body.error || (res ? 'HTTP ' + res.status : 'no response')}. Showing the last recording.`;
   }
   show(act);
+  say(note);
 }
 
 function meta() {
@@ -495,6 +521,7 @@ async function init() {
   $$('.acts button').forEach(b => { b.onclick = () => { if (!busy) show(+b.dataset.act); }; });
   $$('.run').forEach(b => { b.onclick = () => run(b.dataset.run); });
   $('#replay').onclick = replay;
+  let failed = '';
   try {
     if (window.DEMO) {
       ({mode, session, evidence} = window.DEMO);
@@ -504,13 +531,15 @@ async function init() {
       evidence = e;
     }
   } catch (err) {
-    say(`Could not load the recording: ${err.message}`);
+    failed = `Could not load the recording: ${err.message}`;
   }
   session = session || {};
   evidence = evidence || {};
+  fresh = null;
   $$('.run').forEach(b => { b.hidden = mode !== 'live'; });
   meta();
   show(0);
+  say(failed);
 }
 
 init();

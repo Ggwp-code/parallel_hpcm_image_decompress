@@ -2,6 +2,7 @@
 
 Results follow recording format version 1; every time is in ms from its pass's t0 (taken after a CUDA synchronize).
 """
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -34,6 +35,11 @@ def _bytes(im, fmt):
     return buf.getvalue()
 
 
+def _check(item):
+    if hashlib.sha256((ROOT / item['path']).read_bytes()).hexdigest() != item['sha256']:
+        raise RuntimeError(f'Photograph digest mismatch: {item["path"]}')
+
+
 def meta(session):
     rev = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     return {'created': time.strftime('%Y-%m-%dT%H:%M:%S'), 'checkpoint_sha256': session.checkpoint_sha256,
@@ -47,23 +53,29 @@ def prepare(session, decoder, files_dir):
     entries = json.loads((ROOT / 'docs/kodak-manifest.json').read_text())['images']
     assert len(entries) == 24, len(entries)
     kodak = []
-    for i, e in enumerate(entries, 1):
-        dst = files_dir / f'kodak-{i:02d}.hpcm'
+    for e in entries:
+        _check(e)
+        dst = files_dir / f'kodak-{e["id"]:02d}.hpcm'
         session.encode_file(ROOT / e['path'], dst)
-        kodak.append({'id': i, 'blob': dst.read_bytes()})
+        kodak.append({'id': e['id'], 'blob': dst.read_bytes(), 'hw': e['hw']})
     item = json.loads((ROOT / 'docs/clic2020-native-manifest.json').read_text())['images'][0]
+    _check(item)
     src = ROOT / item['path']
     with Image.open(src) as im:
         rgb = np.array(im.convert('RGB'), copy=True)
     original = torch.from_numpy(rgb).permute(2, 0, 1)[None].float().div(255).cuda()
     whole_path, tiled_path = files_dir / 'clic-0.hpcm', files_dir / 'clic-0.hpcmt'
     session.encode_file(src, whole_path)
-    tiled_path.write_bytes(encode_tiled(session, original, TILE))
+    with open(tiled_path, 'xb') as f:  # never overwrite
+        f.write(encode_tiled(session, original, TILE))
     clic = {'path': item['path'], 'hw': list(original.shape[-2:]), 'original': original,
             'whole_blob': whole_path.read_bytes(), 'tiled_blob': tiled_path.read_bytes()}
     blobs = [k['blob'] for k in kodak]
     session.decode(blobs[0])  # untimed warm-ups of the serial, parallel and tiled paths
-    decoder.decode_all(blobs[:WORKERS])
+    firsts = {}  # first photo of each distinct resolution (landscape and portrait)
+    for k in kodak:
+        firsts.setdefault(tuple(k['hw']), k['blob'])
+    decoder.decode_all(list(firsts.values()) + blobs[:WORKERS])
     session.decode(clic['whole_blob'])
     decode_tiled(decoder, clic['tiled_blob'])
     torch.cuda.synchronize()
@@ -72,6 +84,7 @@ def prepare(session, decoder, files_dir):
 
 def measure_race(session, decoder, kodak):
     blobs = [k['blob'] for k in kodak]
+    session.decode(blobs[0])  # untimed: per-thread cuBLAS/cuDNN handles are created on the calling thread
     serial, serial_iv = [], []
     torch.cuda.synchronize()
     t0 = time.monotonic_ns()
@@ -111,6 +124,8 @@ def measure_race(session, decoder, kodak):
 
 def measure_tiles(session, decoder, clic):
     x, H, W = clic['original'], *clic['hw']
+    session.decode(clic['whole_blob'])  # untimed warm-up on the calling thread
+    decode_tiled(decoder, clic['tiled_blob'])
 
     def psnr(t):
         return float(10 * torch.log10(1 / ((t.float() - x) ** 2).mean()))

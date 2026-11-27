@@ -1,84 +1,79 @@
-"""Live-demo measurements on the real Kodak and CLIC photographs: saved files, native decode, exact comparison."""
-import io
+"""Decoder-ladder measurements on a real CLIC photograph and the Kodak set: saved files, native decode, exact comparison."""
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
-from PIL import Image
-
-from hpcm_demo.measure import CHECKPOINT, TILE, WORKERS, measure_race, measure_tiles, meta, prepare
-from hpcm_demo.recording import load_session, write_run
+from hpcm_demo import ladder, photos
 from hpcm_parallel.scheduler import ParallelDecoder
 from hpcm_parallel.tiles import tile_grid
 from hpcm_research.session import ResearchHpcmSession
 
+IDS = [r[0] for r in ladder.RUNGS]
+session = decoders = tmp = prepared = None
+
+
+def setUpModule():
+    global session, decoders, tmp, prepared
+    tmp = tempfile.TemporaryDirectory()
+    session = ResearchHpcmSession(ladder.CHECKPOINT)
+    decoders = {1: ParallelDecoder(session, 1), 4: ParallelDecoder(session, 4)}
+    stem = photos.catalog('clic')[0]['stem']
+    prepared = ladder.prepare_photo(session, 'clic', stem, Path(tmp.name) / 'files', lambda *a: None)
+
+
+def tearDownModule():
+    tmp.cleanup()
+
 
 class DemoLiveTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.dir = Path(cls.tmp.name)
-        cls.session = ResearchHpcmSession(CHECKPOINT)
-        cls.decoder = ParallelDecoder(cls.session, WORKERS)
-        cls.prepared = prepare(cls.session, cls.decoder, cls.dir / 'files')
-        cls.race, cls.race_files = measure_race(cls.session, cls.decoder, cls.prepared['kodak'])
-        cls.tiles, cls.tile_files = measure_tiles(cls.session, cls.decoder, cls.prepared['clic'])
+    def test_race_all_rungs_on_real_clic_photo(self):
+        emitted = []
+        data, files = ladder.race(session, decoders, prepared, IDS, {}, lambda *a: None, emitted.append)
+        rungs = {r['id']: r for r in data['rungs']}
+        self.assertEqual(list(rungs), IDS)
+        self.assertEqual(emitted, data['rungs'])
+        H, W = prepared['original'].shape[-2:]
+        for r in rungs.values():
+            self.assertNotIn('error', r)
+            self.assertGreater(r['ms'], 0)
+            self.assertTrue(files[r['img']])
+        for rid in ('native', 'overlap', 'tiles512-4', 'tiles256-4'):
+            self.assertTrue(rungs[rid]['exact']['equal'], rid)
+        self.assertIsNone(rungs['fp16']['exact']['against'])
+        self.assertLess(abs(rungs['fp16']['psnr_db'] - rungs['overlap']['psnr_db']), 0.01)
+        for rid, size in (('tiles512-1', 512), ('tiles512-4', 512), ('tiles256-4', 256)):
+            self.assertEqual(len(rungs[rid]['tiles']), len(tile_grid(H, W, size)), rid)
+        self.assertTrue(data['anatomy']['whole'])
+        self.assertEqual(data['anatomy']['label'], 'instrumented pass, not the timed one')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
+    def test_rung_error_keeps_other_rungs(self):
+        # Injected fault during a real run: the tiled decode raises as an out-of-memory error would.
+        with mock.patch('hpcm_demo.ladder.decode_tiled', side_effect=RuntimeError('CUDA out of memory (injected)')):
+            data, _ = ladder.race(session, decoders, prepared, ['overlap', 'tiles512-4'], {}, lambda *a: None, lambda r: None)
+        overlap, tiled = data['rungs']
+        self.assertGreater(overlap['ms'], 0)
+        self.assertIn('out of memory', tiled['error'])
 
-    def test_race_is_exact_and_times_are_consistent(self):
-        race = self.race
-        self.assertEqual(race['identical'], 24)
-        self.assertEqual(len(race['photos']), 24)
-        tol = 1.0
-        for p in race['photos']:
-            self.assertTrue(p['identical'])
-            self.assertIn(p['worker'], range(WORKERS))
-            for (s, e), wall in ((p['serial'], race['serial_wall_ms']), (p['parallel'], race['parallel_wall_ms'])):
-                self.assertTrue(0 <= s <= e <= wall + tol, (s, e, wall))
-            self.assertTrue(self.race_files[p['thumb']] and self.race_files[p['diff']])
-            with Image.open(io.BytesIO(self.race_files[p['diff']])) as diff:
-                self.assertTrue(all(lo == hi == 0 for lo, hi in diff.convert('RGB').getextrema()), p['diff'])
-        thumbs = [k for k in self.race_files if k.startswith('race/thumb-')]
-        diffs = [k for k in self.race_files if k.startswith('race/diff-')]
-        self.assertEqual((len(thumbs), len(diffs)), (24, 24))
-        self.assertTrue(race['phases'])
-        for phase, idx, worker, s, e in race['phases']:
-            self.assertIn(worker, range(WORKERS))
-            self.assertTrue(0 <= s <= e <= race['parallel_wall_ms'] + tol, (phase, s, e))
+    def test_prepare_reuses_saved_files(self):
+        files_dir = Path(tmp.name) / 'files'
+        before = {p: p.stat().st_mtime_ns for p in files_dir.rglob('*') if p.is_file()}
+        steps = []
+        again = ladder.prepare_photo(session, 'clic', prepared['item']['stem'], files_dir, lambda *a: steps.append(a))
+        self.assertTrue(any('reused' in label for label, *_ in steps), steps)
+        self.assertFalse(any(label.startswith('Encode') for label, *_ in steps), steps)
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in files_dir.rglob('*') if p.is_file()})
+        self.assertEqual(again['blobs'], prepared['blobs'])
 
-    def test_tiles_cover_the_photo_and_match_the_grid(self):
-        data, clic = self.tiles, self.prepared['clic']
-        whole, tiled = data['whole'], data['tiled']
-        H, W = clic['hw']
-        self.assertTrue(tiled['shape_ok'])
-        self.assertEqual(len(tiled['tiles']), len(tile_grid(H, W, TILE)))
-        for t in tiled['tiles']:
-            self.assertTrue(0 <= t['start_ms'] <= t['end_ms'] <= tiled['wall_ms'] + 1.0, t)
-            self.assertIn(t['worker'], range(WORKERS))
-        self.assertEqual(whole['bytes'], len(clic['whole_blob']))
-        self.assertEqual(tiled['bytes'], len(clic['tiled_blob']))
-        self.assertGreaterEqual(len(data['seams']), 1)
-        for seam in data['seams']:
-            for key in ('whole', 'tiled'):
-                with Image.open(io.BytesIO(self.tile_files[seam[key]])) as im:
-                    im.load()
-                    self.assertEqual(im.size, (seam['size'], seam['size']))
-
-    def test_recording_round_trip(self):
-        session_dir = self.dir / 'session'
-        session_dir.mkdir()
-        m = meta(self.session)
-        write_run(session_dir, 'race', self.race, self.race_files, m)
-        write_run(session_dir, 'tiles', self.tiles, self.tile_files, m)
-        loaded = load_session(session_dir)
-        self.assertEqual(loaded['version'], 1)
-        self.assertIn('race', loaded)
-        self.assertIn('tiles', loaded)
-        self.assertEqual(loaded['race']['identical'], 24)
-        self.assertTrue((session_dir / loaded['race']['photos'][0]['thumb']).is_file())
+    def test_kodak_workers_identical(self):
+        runs = []
+        data, files = ladder.kodak(session, decoders, Path(tmp.name) / 'files', [1, 4], {}, lambda *a: None, runs.append)
+        self.assertEqual([r['workers'] for r in data['runs']], [1, 4])
+        for run in data['runs']:
+            self.assertEqual(run['identical'], 24)
+            self.assertEqual(len(run['photos']), 24)
+            self.assertGreater(run['wall_ms'], 0)
+        self.assertTrue(all(files[p['thumb']] for p in data['runs'][0]['photos']))
 
 
 if __name__ == '__main__':

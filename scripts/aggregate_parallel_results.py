@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMING_RATE = '0.0067'
 TILED_VARIANTS = ('tiled-1', 'tiled-2', 'tiled-4', 'lockstep-4')
 MIB = 1 << 20
+VARIANTS = ['serial-session', 'upstream-serial', 'native-serial', 'engine-1', 'threads-2', 'threads-3', 'threads-4',
+            'lockstep-2', 'lockstep-4', 'processes-2', 'processes-4']  # output order; producers append audit-invalid ones last
 NO_SPLIT_NOTE = 'no split labels in manifest; development photos not held out'
 
 
@@ -65,10 +67,15 @@ def aggregate_kodak(dirs):
         raise Inconsistent('no complete Kodak process')
     same([r['checkpoint_sha256'] for _, r in reports], 'checkpoint digest')
     same([r['splits'] for _, r in reports], 'photo splits')
-    names = same([list(r['variants']) for _, r in reports], 'variant set')
+    found_names = same([sorted(r['variants']) for _, r in reports], 'variant set')
+    names = [v for v in VARIANTS if v in found_names] + [v for v in found_names if v not in VARIANTS]
     same([sorted(r['lockstep_audit']) for _, r in reports], 'lock-step audit set')
     digests = [file_digests(d) for d, _ in reports]
-    identical = same(digests, 'saved encoded files') is not None
+    for (d, _), dig in zip(reports, digests):
+        if not any(k.endswith('.hpcm') for k in dig):
+            raise Inconsistent(f'{d} has no files/*.hpcm to compare')
+    same(digests, 'saved encoded files')
+    identical = True if len(reports) > 1 else None  # one process compares nothing
     failures = [{**f, 'source': d} for d, r in reports for f in r['failures']] + aborted
     bad = {v: [f for f in failures if f.get('variant') == v] for v in names
            if any(f.get('variant') == v for f in failures) or any(not r['variants'][v]['exact'] for _, r in reports)}
@@ -78,7 +85,8 @@ def aggregate_kodak(dirs):
         out = {}
         for v in names:
             if v in bad:
-                out[v] = {'exact': False, 'failures': bad[v]}
+                invalid = sorted({r['variants'][v]['invalid'] for _, r in reports if r['variants'][v].get('invalid')})
+                out[v] = {'exact': False, 'failures': bad[v], **({'invalid': '; '.join(invalid)} if invalid else {})}
                 continue
             per = [r['variants'][v][split] for _, r in reports]
             entry = {'throughput_img_s': rng([p['throughput_img_s'] for p in per]),
@@ -110,14 +118,19 @@ def aggregate_tiled(dirs, dataset):
     reports, aborted = load(dirs)
     if not reports:
         raise Inconsistent(f'no complete {dataset} process')
-    same([r['checkpoint_sha256'] for _, r in reports], 'checkpoint digests')
+    for rate in sorted({k for _, r in reports for k in r['checkpoint_sha256']}):  # timing-only runs hold only 0.0067
+        same([r['checkpoint_sha256'][rate] for _, r in reports if rate in r['checkpoint_sha256']], f'checkpoint digest at {rate}')
+    if any(TIMING_RATE not in r['checkpoint_sha256'] for _, r in reports):
+        raise Inconsistent(f'a process lacks the {TIMING_RATE} checkpoint')
     same([r['tile_sizes'] for _, r in reports], 'tile sizes')
     tiles = [str(t) for t in reports[0][1]['tile_sizes']]
     rows = [r['photos'][TIMING_RATE] for _, r in reports]
     images = same([[p['image'] for p in rr] for rr in rows], 'photo set')
     labels = same([[p['split'] for p in rr] for rr in rows], 'photo split labels')
+    compared = 0
     for pi, image in enumerate(images):
         for key in rows[0][pi]['rd']:
+            compared += 1
             same([rr[pi]['rd'].get(key, {}).get('file_sha256') for rr in rows], f'{TIMING_RATE} file sha256 of {key} for {image}')
     failures = [{**f, 'source': d} for d, r in reports for f in r['failures']] + aborted
     names = ['whole'] + [f'{v}-t{t}' for t in tiles for v in TILED_VARIANTS]
@@ -173,7 +186,7 @@ def aggregate_tiled(dirs, dataset):
               bool(aborted) or any(not r['complete'] for _, r in reports), 'tile_sizes': tile_sizes,
               'splits': {s: {'images': len(ix), 'tile_sizes': {t: {'variants': block(t, ix)} for t in tiles}} for s, ix in split_idx.items()},
               'rd_source': full[0] if full else None, 'source_revisions': found, 'warnings': warnings,
-              'encode_identical_across_processes': True}  # a differing digest raised above
+              'encode_identical_across_processes': True if len(reports) > 1 and compared else None}  # a differing digest raised above
     if all(label is None for label in labels):
         result['split_note'] = NO_SPLIT_NOTE
     return result, failures
@@ -182,6 +195,10 @@ def aggregate_tiled(dirs, dataset):
 def write_new(path, data):
     with open(path, 'x') as f:  # refuses to overwrite
         f.write(json.dumps(data, indent=2) + '\n')
+
+
+def few(n, what):
+    return [f'{what}: only {n} complete process(es); fewer than 3'] if n < 3 else []
 
 
 def main(argv=None):
@@ -200,20 +217,24 @@ def main(argv=None):
         if targets[k].exists():
             sys.exit(f'refusing to overwrite {targets[k]}')
     try:
+        outputs = {}
         if args.kodak:
             kodak = aggregate_kodak(args.kodak)
-            write_new(targets['kodak'], {'label': args.label, **kodak})
+            kodak['warnings'] += few(kodak['processes'], 'Kodak')
+            outputs['kodak'] = {'label': args.label, **kodak}
         if args.clic or args.tecnick:
             datasets, failures, warnings = {}, [], []
             for name, dirs in (('clic', args.clic), ('tecnick', args.tecnick)):
                 if dirs:
                     datasets[name], f = aggregate_tiled(dirs, name)
                     failures += [{**x, 'dataset': name} for x in f]
-                    warnings += datasets[name]['warnings']
-            write_new(targets['tiled'], {'label': args.label, 'processes': min(d['processes'] for d in datasets.values()),
-                                         'datasets': datasets, 'warnings': warnings, 'failures': failures})
+                    warnings += datasets[name]['warnings'] + few(datasets[name]['processes'], name)
+            outputs['tiled'] = {'label': args.label, 'processes': min(d['processes'] for d in datasets.values()),
+                                'datasets': datasets, 'warnings': warnings, 'failures': failures}
     except Inconsistent as error:
         sys.exit(f'INCONSISTENT SOURCES: {error}')
+    for k, data in outputs.items():  # nothing is written unless every aggregate computed
+        write_new(targets[k], data)
 
 
 if __name__ == '__main__':

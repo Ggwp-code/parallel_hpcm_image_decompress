@@ -22,18 +22,24 @@ def kodak_report(engine_samples, failures=(), engine_exact=True, revision='r1'):
             'phase_breakdown_ms': {n: {'decode': 5.0} for n in NAMES}}
 
 
-def tiled_report(digest='a' * 64):
+def tiled_report(digest='a' * 64, full=False):
     ms = {'whole': 100.0, 'tiled-1-t512': 110.0, 'tiled-2-t512': 90.0, 'tiled-4-t512': 80.0, 'lockstep-4-t512': 95.0}
     photo = {'image': 'p1.png', 'split': None, 'failures': [], 'rd': {'whole': {'file_sha256': digest}, 'tiled-512': {'file_sha256': 'b'}},
              'timing': {'median_ms': ms, 'peak_gpu_bytes': {n: 1 << 30 for n in ms}}}
     return {'checkpoint_sha256': {'0.0067': 'c'}, 'tile_sizes': [512], 'source_revision': 'r1', 'complete': True, 'failures': [],
             'rates_run': ['0.0067'], 'photos': {'0.0067': [photo]},
-            'rd': {'tiled-512': {'table': [], 'bd_rate': {'undefined': 'timing-only run'}}}}
+            'rd': {'tiled-512': {'table': [], 'bd_rate': {'undefined': 'timing-only run'}}}} if not full else {
+        **tiled_report(digest), 'rates_run': ['0.0067', '0.0018'],
+        'checkpoint_sha256': {'0.0067': 'c', '0.0018': 'd'},
+        'rd': {'tiled-512': {'table': [{'rate': '0.0067'}], 'bd_rate': {'bd_rate_percent': 8.5}}}}
 
 
-def write(root, name, report=None, aborted=None):
+def write(root, name, report=None, aborted=None, files=True):
     d = Path(root) / name
     d.mkdir()
+    if files and report is not None and 'lockstep_audit' in report:
+        (d / 'files').mkdir()
+        (d / 'files' / '000.hpcm').write_bytes(b'same')
     if report is not None:
         (d / 'report.json').write_text(json.dumps(report))
     if aborted is not None:
@@ -97,6 +103,49 @@ class AggregateTest(unittest.TestCase):
         agg.main(args)
         with self.assertRaises(SystemExit):
             agg.main(args)
+
+    def test_full_and_timing_only_aggregate_in_any_order(self):
+        full = write(self.tmp.name, 'full', tiled_report(full=True))
+        timing = write(self.tmp.name, 'timing', tiled_report())
+        for dirs in ([full, timing], [timing, full]):
+            out, _ = agg.aggregate_tiled(dirs, 'tecnick')
+            self.assertEqual(out['rd_source'], full)
+            self.assertEqual(out['tile_sizes']['512']['bd_rate_percent'], 8.5)
+            self.assertIs(out['encode_identical_across_processes'], True)
+
+    def test_invalid_lockstep_gives_per_process_verdict(self):
+        bad = kodak_report([5.0] * 3)
+        bad['lockstep_audit']['2'] = {'exact': False, 'first_difference': {'x': 1}}
+        bad['variants'].pop('lockstep-2')
+        bad['variants']['lockstep-2'] = {'exact': False, 'invalid': 'lock-step audit not exact; not timed'}
+        good = kodak_report([5.0] * 3)
+        for r in (bad, good):
+            r['lockstep_audit']['4'] = {'exact': True, 'first_difference': None}
+            r['variants']['lockstep-4'] = good['variants']['lockstep-2']
+        dirs = [write(self.tmp.name, 's1', good), write(self.tmp.name, 's2', bad)]
+        out = agg.aggregate_kodak(dirs)
+        self.assertEqual(out['lockstep_exact'], {'2': False, '4': True})
+        entry = out['splits']['reporting']['variants']['lockstep-2']
+        self.assertIn('not exact', entry['invalid'])
+
+    def test_encode_identity_is_never_vacuous(self):
+        one = agg.aggregate_kodak([write(self.tmp.name, 's1', kodak_report([5.0] * 3))])
+        self.assertIsNone(one['encode_identical_across_processes'])
+        self.assertTrue(any('fewer than 3' in w for w in agg.few(1, 'Kodak')))
+        nofiles = write(self.tmp.name, 's2', kodak_report([5.0] * 3), files=False)
+        with self.assertRaises(agg.Inconsistent):
+            agg.aggregate_kodak([nofiles])
+        two = [write(self.tmp.name, 's3', kodak_report([5.0] * 3)), write(self.tmp.name, 's4', kodak_report([5.0] * 3))]
+        self.assertIs(agg.aggregate_kodak(two)['encode_identical_across_processes'], True)
+
+    def test_nothing_written_when_tiled_inconsistent(self):
+        k = write(self.tmp.name, 'k1', kodak_report([5.0] * 3))
+        t = [write(self.tmp.name, 't1', tiled_report('a' * 64)), write(self.tmp.name, 't2', tiled_report('d' * 64))]
+        out = Path(self.tmp.name) / 'out'
+        out.mkdir()
+        with self.assertRaises(SystemExit):
+            agg.main(['--kodak', k, '--tecnick', *t, '--label', 'x', '--output-dir', str(out)])
+        self.assertEqual(list(out.iterdir()), [])
 
 
 if __name__ == '__main__':

@@ -110,8 +110,11 @@ PYTHONDONTWRITEBYTECODE=1 .runtime/research-venv/bin/python -m unittest discover
 
 `HPCM_RESEARCH_COMPRESSAI=ready` widens it from two qualities to every frozen
 CompressAI checkpoint; `HPCM_RESEARCH_CHECKPOINTS=ready` does the same for the HPCM
-research-session test in the baseline command. The baseline command in `AGENTS.md`
-is unchanged and does not cover CompressAI.
+research-session test in the HPCM integration suite:
+
+```bash
+.venv/bin/python -m unittest discover -s tests/integration -v
+```
 
 The same command also audits the generic runtime candidates (`hpcm_research/variants.py`)
 on saved full-Kodak files for HPCM-Base MSE 0.0067 and CompressAI quality 1. Its TensorRT

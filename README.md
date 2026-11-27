@@ -4,10 +4,6 @@ Build on HPCM-Base to investigate CPU/GPU execution while preserving its trained
 
 The [development-only FP16 synthesis probe](docs/selective-exactness-evidence.md) passes its 15% gate: three fresh processes on the six Kodak development images show 33.97% median lower total decode latency versus native overlap, with a worst source-image PSNR loss of 0.000287 dB. Entropy symbols, table indices and latents remain exact; reconstructed pixels differ. This is one checkpoint and GPU, with no full-dataset performance, BD-rate, cross-device or generic-optimizer superiority claim. The public codec remains unchanged.
 
-- [Project design](docs/superpowers/specs/2026-11-06-neural-compression-design.md)
-- [First implementation plan](docs/superpowers/plans/2026-11-06-hpcm-baseline.md)
-- [Progress and decisions](docs/superpowers/plans/2026-11-06-hpcm-baseline-progress.md)
-
 ## Current project checkpoint
 
 Start with [the reviewed baseline](docs/PROJECT_BASELINE.md) and [the next integration contract](docs/NEXT_INTEGRATION.md). The shared file-to-file codec is implemented in hpcm_codec; the evaluation adapter uses its runtime. The baseline snapshot remains preserved, and implementation/evidence revisions are tracked separately.
@@ -106,7 +102,7 @@ The completed first comparison is documented in [real-photo overlap evidence](do
 
 ## Strong serial controls and research gate
 
-The [research design](docs/superpowers/specs/2026-11-06-stage-budget-research-design.md) asks whether critical-path-aware stage allocation can improve complete decoding under a complete-file byte budget. Generic independent streams or CPU/GPU overlap are not novelty claims.
+The research asks whether critical-path-aware stage allocation can improve complete decoding under a complete-file byte budget.
 
 The [full-model evidence](docs/native-full-evidence.md) distinguishes recovered provisional Kodak measurements from the separate native-resolution run.
 

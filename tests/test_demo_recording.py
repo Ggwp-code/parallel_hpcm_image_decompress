@@ -98,6 +98,52 @@ class RecordingTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             recording.export_html(s, {"n": 1}, page, out)
 
+    def _load_bad_thumb(self, value, link=None):
+        s = self.session()
+        data = {"photos": [{"id": 1, "thumb": value}]}
+        run = recording.write_run(s, "race", data, {}, {})
+        if link:
+            (run / "evil.jpg").symlink_to(link)
+        return s
+
+    def test_image_paths_are_confined_to_session(self):
+        outside = self.root / "outside.jpg"
+        outside.write_bytes(jpeg_bytes())
+        for value, link in (("../../x.jpg", None), (str(outside), None), ("evil.jpg", outside)):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    recording.load_session(self._load_bad_thumb(value, link))
+                self.setUp()  # fresh root: session names have 1 s resolution
+                outside = self.root / "outside.jpg"
+                outside.write_bytes(jpeg_bytes())
+
+    def _page(self, index):
+        page = self.root / "page"
+        page.mkdir(exist_ok=True)
+        (page / "index.html").write_text(index)
+        (page / "app.js").write_text("1;")
+        (page / "style.css").write_text("b{}")
+        return page
+
+    def test_export_escapes_embedded_json(self):
+        s = self.session()
+        recording.write_run(s, "race", RACE, self.race_files(), {})
+        page = self._page(f"{recording.CSS_TAG}{recording.JS_TAG}")
+        ev = {"a": "</script><!--<script>x"}
+        html = recording.export_html(s, ev, page, self.root / "o.html").read_text()
+        self.assertEqual(html.count("<script"), 1)
+        blob = html.split("window.DEMO = ", 1)[1]
+        demo, _ = json.JSONDecoder().raw_decode(blob)
+        self.assertEqual(demo["evidence"], ev)
+
+    def test_export_requires_exact_tags(self):
+        s = self.session()
+        recording.write_run(s, "race", RACE, self.race_files(), {})
+        for index in (recording.JS_TAG, recording.CSS_TAG):
+            page = self._page(index)
+            with self.assertRaises(ValueError):
+                recording.export_html(s, {}, page, self.root / "m.html")
+
 
 if __name__ == "__main__":
     unittest.main()

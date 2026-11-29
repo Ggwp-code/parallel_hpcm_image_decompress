@@ -1,0 +1,423 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+\begin{document}
+
+\title{Exact Multi-Image and Tile-Parallel Decoding of the HPCM Learned Image Codec on One Laptop GPU}
+
+\author{\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{Parallel Computing Course Project\\
+Institution, City, Country\\
+author@example.com}}
+
+\maketitle
+
+\begin{abstract}
+Learned image codecs compress well but decode slowly. HPCM, a hierarchical progressive context model, decodes an image as a chain of 12 entropy steps; each copies table indices from the GPU to the host, which blocks, and decodes symbols with serial CPU rANS. We ask whether parallel decoding can speed up an already optimized, bit-exact HPCM decoder on one RTX 3070 Laptop GPU without changing any decoded symbol, table index, latent or pixel. A re-entrant decoder with four worker threads on separate CUDA streams raises throughput 1.240$\times$ [1.239, 1.245] on the 18-photo Kodak reporting split (1.214$\times$ on the six development photos) over the strongest exact serial decoder measured in the same session, while the median per-image latency rises from 165.8 to 500.2\,ms. On Kodak, lock-step batching gains at most 1.053$\times$, and separate processes lose throughput (0.930$\times$). Splitting large photos into 512\,px tiles cuts single-photo latency 1.294$\times$ on CLIC and 1.199$\times$ on Tecnick at a BD-rate cost of +3.25\% and +4.30\%; 256\,px tiles do not pay. A Karp--Flatt analysis puts the serial fraction at 0.71--0.74, for which the Amdahl bound $1/e$ is about 1.35--1.41$\times$.
+\end{abstract}
+
+\begin{IEEEkeywords}
+learned image compression, parallel decoding, CUDA streams, rANS, Amdahl's law, Karp--Flatt metric
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Learned image codecs replace the hand-designed transforms of classical codecs with neural networks and model the probability of every latent symbol with a learned prior \cite{balle2018hyperprior,minnen2018joint}. Their rate-distortion performance comes at a price at the decoder. The prior of each group of latent symbols is predicted from the symbols already decoded, and an entropy decoder must recover a group before the next group can be predicted. Decoding is therefore a dependency chain that alternates between neural networks and entropy decoding.
+
+HPCM \cite{li2025hpcm} is a recent codec of this kind. It decodes one image in 12 entropy steps: a hyperprior step followed by 11 latent steps at three resolutions. Every latent step runs prior networks on the GPU, copies the resulting table indices to the host, decodes symbols with a CPU rANS coder \cite{duda2013ans} and copies the symbols back. The copy to the host blocks, so neither processor can run ahead of the other.
+
+Earlier work in this project made the serial decoder itself faster (Section~\ref{sec:ladder}). The strongest exact result, \emph{native-overlap}, combines a native rANS decoder with CPU/GPU overlap of the context-fusion network. Inside one image there is little left to overlap: entropy decoding is about 2\% of the decode time, and the 12-step chain is fixed by the bitstream. Two forms of parallelism remain: across images, and across independently coded regions of one image.
+
+This paper asks whether these forms of parallelism make the native-overlap decoder faster on one laptop GPU, with exactly the same output. The contributions are:
+\begin{itemize}
+\item A re-entrant HPCM decoder that keeps all decoding state per call, and a scheduler that runs $K$ decodes on $K$ threads and $K$ CUDA streams with one shared read-only model. It reproduces the native-overlap decode exactly in symbols, table indices, latents and pixels.
+\item A repeated measurement on the full Kodak set, against same-session controls. Four threads raise throughput 1.240$\times$ but do not lower single-photo latency. Lock-step batching and separate processes are negative results.
+\item A tiled container whose tiles are standard HPCM files. On large photos, 512\,px tiles with four workers lower single-photo latency at a stated BD-rate cost; 256\,px tiles do not pay.
+\item An Amdahl and Karp--Flatt analysis \cite{amdahl1967validity,karp1990measuring} of phase timelines that quantifies the serial fraction behind the plateau near 1.24$\times$ of threads and 512\,px tiles on this GPU; it does not identify the cause of that fraction.
+\end{itemize}
+The work does not change the model, does not retrain, and does not propose a new compression method. All timing uses one GPU and one checkpoint.
+
+\section{Background}
+
+\subsection{HPCM decoding structure}
+
+HPCM follows the hyperprior design \cite{balle2018hyperprior}. A decoder reads two rANS streams from the file: one for the hyper-latent $z$ and one for the main latent $y$. Decoding proceeds as follows.
+\begin{enumerate}
+\item \emph{Hyperprior step.} The symbols of $z$ are decoded with fixed tables, and the network $h_s$ turns $z$ into scales and means for $y$.
+\item \emph{Eleven latent steps.} The latent is coded progressively in three stages: 2 steps at a quarter of the latent resolution (s1), 3 steps at half resolution (s2) and 6 steps at full latent resolution (s3). In each step the prior networks combine the hyperprior with a context fused from earlier steps and predict scales and means for the next part of $y$. Each scale selects one of a fixed set of quantized CDF tables; this \emph{table index} is computed on the GPU and copied to the host. The CPU rANS decoder then decodes the residual symbols of that part, and the symbols are uploaded and added to the means.
+\item \emph{Synthesis.} After the last step, the synthesis network $g_s$ turns $y$ into the image.
+\end{enumerate}
+Each of the 12 entropy steps ends in a synchronizing device-to-host copy. On our GPU the six full-resolution steps take about 71 of the 81\,ms of prior-network time per Kodak image (Section~\ref{sec:phases}).
+
+\subsection{rANS entropy coding}
+
+Asymmetric numeral systems \cite{duda2013ans} encode a symbol sequence into one integer state. The range variant (rANS) decodes a symbol by looking up the low bits of the state in the cumulative frequency table of that symbol's distribution, updating the state and renormalizing it with bits read from the stream. Each symbol depends on the state left by the previous one, so one stream is strictly sequential. Parallel entropy decoding needs several independent states, as in interleaved coders \cite{giesen2014interleaved}, which changes the bitstream.
+
+Exact decoding also requires that the decoder computes the same table index for every symbol as the encoder did. One differing index desynchronizes the stream. In earlier experiments in this project, files encoded on the GPU did not decode on the laptop CPU (0 of 24 Kodak files for HPCM-Base), because the table indices diverged. Exactness is therefore a property of one device and one numerical configuration, and every variant in this paper is audited for it.
+
+\subsection{Related acceleration work}
+
+Autoregressive context models \cite{minnen2018joint} decode latent elements one after another, which is slow on parallel hardware. The checkerboard context \cite{he2021checkerboard} splits the latent into two interleaved halves, so the second half is decoded in one parallel pass conditioned on the first. Channel-wise models \cite{minnen2020channel} decode channel slices in sequence, each conditioned on the earlier ones. ELIC \cite{he2022elic} combines unevenly sized channel groups with a spatial context. HPCM \cite{li2025hpcm} codes the latent progressively at several scales. These designs reduce the number of sequential steps by changing the model and need retraining. Interleaved entropy coders \cite{giesen2014interleaved} parallelize inside the entropy coder. Our work leaves the model, its weights and the whole-image bitstream unchanged and parallelizes the execution of the existing decoder with threads and CUDA streams in PyTorch \cite{paszke2019pytorch}.
+
+\section{Prior Single-Image Optimizations}
+\label{sec:ladder}
+
+Before parallel decoding, this project built a ladder of single-image decoders on the same laptop (Table~\ref{tab:ladder}). Each rung was measured on real Kodak photographs with saved files, same-session controls and rotating order.
+
+\begin{table}[!t]
+\caption{The single-image baseline ladder from earlier project work, on Kodak at checkpoint 0.0067. Percent latency changes are complete decodes; the 3.92$\times$ and 2.10$\times$ entries are entropy decoding only.}
+\label{tab:ladder}
+\centering
+\footnotesize
+\begin{tabular}{@{}p{2.25cm}p{4.65cm}c@{}}
+\toprule
+Decoder & Measured effect & Exact \\
+\midrule
+Upstream HPCM & 173.2\,ms median for Kodak 01 (first measurement) & ref. \\
+Native prepared-table rANS & 3.92$\times$ on CPU entropy decoding alone; 4.26\% lower end-to-end latency (reporting split) & yes \\
++ fusion overlap (\emph{native-overlap}) & 5.01\% lower latency than upstream and 0.80\% lower than native serial (reporting, 3 sessions) & yes \\
+Four entropy streams & 2.10$\times$ on summed entropy-stage time; +1.90--14.85\% payload (new bitstream) & n/a \\
+FP16 synthesis $g_s$ & 33.97\% lower latency (6 development photos); 8.27\% against a TF32 control & no \\
+Whole-decoder TF32, channels-last, compile & Failed the entropy audit (indices or latents changed) & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Native rANS.} A separate C++ decoder with prepared tables and binary search is 3.92$\times$ faster than the original coder on CPU entropy decoding of held-out photos. Entropy decoding is a small part of a decode, so complete latency falls only 4.26\% on the Kodak reporting split (4.43\% on development).
+
+\emph{CPU/GPU fusion overlap.} The context-fusion (attention) update for the next step does not depend on the symbols being decoded, so native-overlap launches it on the GPU before the CPU rANS of the same step; in one instrumented trace, 40.2\% of the fusion spans overlapped CPU rANS. Native-overlap has 5.01\% lower latency than upstream HPCM on the reporting split and 0.80\% lower than the native serial decoder, over three sessions. It is the strongest exact single-image decoder we have and the baseline for every speedup here.
+
+\emph{Negative or inexact rungs.} Four independent entropy streams sped up entropy decoding 2.10$\times$ in a stage study that excludes all neural work, but eight streams were slower than four and the main-stage payloads grew by 1.90--14.85\% on held-out photos; this was not pursued. FP16 $g_s$ cut complete latency by 33.97\% on six development photos (mean PSNR change +0.00003\,dB, worst image $-0.00029$\,dB), but its pixels are not bit-exact, and a TF32 synthesis control leaves it only 8.27\% ahead. Generic whole-decoder TF32, channels-last and \texttt{torch.compile} variants changed table indices or latents and failed the entropy audit. Reduced-precision synthesis is excluded from all results here.
+
+\section{Method}
+
+\subsection{Re-entrant batch decoder}
+
+The production decoder session activates the native coder by patching process-wide state (the entropy decoder factory, model buffers and the attention \texttt{forward} methods) and holds a lock that rejects a second concurrent decode. The new function \texttt{decode\_batch} reproduces the upstream \texttt{decompress} step for step, in the native-overlap order, with all state kept per call:
+\begin{itemize}
+\item each call builds its own native rANS decoder objects from tables prepared once, and checks that every stream is consumed exactly;
+\item it patches nothing, so calls can run concurrently;
+\item the model is shared and read-only, in inference mode, and is loaded through the session, which verifies the checkpoint digest;
+\item each host copy of table indices synchronizes only the current CUDA stream, and the fusion update for the next step is launched before the CPU rANS;
+\item optional phase timestamps record the hyper, prior, rANS and synthesis phases.
+\end{itemize}
+
+\subsection{The $K$-thread, $K$-stream scheduler}
+
+\texttt{ParallelDecoder} starts $K$ persistent worker threads. Each worker owns a CUDA stream and decodes whole files from a shared queue with \texttt{decode\_batch}; results return in input order with each image's latency. With $K$ workers, $K$ images are in flight. The native coder releases Python's global interpreter lock (GIL) while decoding, so CPU rANS runs truly in parallel on the 16-thread CPU, while the Python code that issues kernels runs under the GIL. Three details keep concurrency safe:
+\begin{itemize}
+\item Worker streams first wait on the caller's stream, and every output tensor is recorded on the caller's stream, so the caching allocator cannot reuse its memory early.
+\item Upstream HPCM builds and caches mask tensors lazily on the first decode of each shape, and publishes them before their kernels finish. The first decode of each padded shape therefore runs under a lock and is synchronized before other workers may read the cache.
+\item A job that raises, for example on a corrupt stream, fails only itself; the other jobs complete.
+\end{itemize}
+
+\subsection{Lock-step batching}
+
+\texttt{decode\_lockstep} groups consecutive files of the same padded shape into chunks of at most $K$ and decodes each chunk as one batch. The prior networks run on the batch, and the chunk's rANS streams decode on parallel CPU threads. In the lock-step audit, the outputs of $h_s$ and $g_s$ changed with batch size on this GPU, which would change table indices and pixels. Both therefore run per image. Lock-step variants are timed only after they pass an exact audit.
+
+\subsection{Tiled container and tile jobs}
+
+The tiled container starts with a magic string, the image height and width, the tile size and the tile count, followed by a table of tile lengths and the tile payloads. Each payload is a standard HPCM file of one tile crop, made by the unchanged encoder; edge tiles take the remainder. Before any decoding, the parser checks the tile count against the grid, the lengths against the file size, each tile's size against its grid cell, and every tile's checkpoint digest. Decoding submits the tiles as jobs to the same \texttt{ParallelDecoder} (or to lock-step chunks) and stitches the results. A tile is coded without its neighbours' context, which costs bits and can leave a visible seam.
+
+\subsection{Exactness}
+
+A variant is \emph{exact} if, for every file, it reproduces bit for bit the reference native-overlap decode in four quantities: the residual symbols and the table indices of all 12 entropy steps, the main latent $y$, and the reconstructed tensor. The audit function \texttt{assert\_evidence} compares all four with \texttt{torch.equal}. During timing, every output is compared with \texttt{torch.equal} against the audited reconstruction after its timer stops. For tiles, the reference is a native-overlap decode of every tile. A tiled file is a different encoding from the whole-image file, so its decode is not expected to equal the whole-image decode.
+
+\section{Experimental Methodology}
+
+\subsection{Platform and checkpoint}
+
+All measurements ran on one NVIDIA GeForce RTX 3070 Laptop GPU (8\,GB) with an Intel i7-11800H CPU (16 threads), driver 620.70.06, Python 3.10.22 and PyTorch 2.5.1 with CUDA 12.4. GPU jobs ran one at a time. All timing uses the released HPCM-Base MSE checkpoint $\lambda = 0.0067$, whose SHA-256 (prefix \texttt{72ebae1ad25bc895}) was identical in every report. The rate-distortion curves for tiling use all six released Base MSE rates, $\lambda$ from 0.0018 to 0.0483.
+
+\subsection{Datasets}
+
+\emph{Kodak} \cite{kodak}: all 24 photos at 768$\times$512, six of them portrait. Photos 01--06 form the development split and 07--24 the reporting split. \emph{CLIC} \cite{clic2020}: the full CLIC 2020 professional validation set, 41 photos at native resolution from 0.2 to 2.8 megapixels. \emph{Tecnick} \cite{asuni2014testimages}: 100 photos at 1200$\times$1200. Every run loads the photos, encodes them, saves the compressed files, reads them back and decodes them.
+
+\subsection{Variants and controls}
+
+The baseline \texttt{serial-session} is native-overlap decoding one image at a time. Same-session controls are \texttt{upstream-serial} (stock HPCM decoding) and \texttt{native-serial} (native rANS without fusion overlap). The multi-image variants are \texttt{engine-1} (the new decoder, one worker), \texttt{threads-$K$} ($K = 2, 3, 4$), \texttt{lockstep-$K$} ($K = 2, 4$) and \texttt{processes-$K$} ($K = 2, 4$), a naive control with $K$ separate processes, each holding its own model copy. For tiles, \texttt{whole} decodes the whole-image file with native-overlap; \texttt{tiled-$K$} decodes the tiles with $K = 1, 2, 4$ workers, and \texttt{lockstep-4} in lock-step chunks of four. The timed path of \texttt{upstream-serial} omits a one-time per-file native preflight that the public upstream path pays.
+
+\subsection{Protocol and statistics}
+
+\emph{Kodak.} An exact audit runs first. Every variant then gets 2 warm-up passes over the 24 photos. Timing uses 11 rounds in which the variant order shifts cyclically (a Latin square); each visit times 3 passes of each split, which gives 33 timed passes per variant, split and process. Each variant always has the same predecessor in this square (\texttt{serial-session} follows \texttt{processes-4} in 10 of 11 rounds); the carry-over costs \texttt{serial-session} 0.42--0.53\% on its first development pass (median over rounds of the first pass against the median of the other two passes in the same round, per session) and about 0\% on the reporting split ($-0.08$ to $0.02$\%); the 33-pass development median moves by at most 0.11\%. One further untimed pass per variant records the phase timeline. Throughput of a pass is the number of images divided by its wall span, with CUDA synchronized; a process's throughput is the median of its 33 passes. Speedup is a variant's throughput divided by that of \texttt{serial-session} in the same process and split. Latency percentiles (p50, p90) are taken over all per-image latencies of a process. For threads, latency is the service time from a worker starting a job to its stream being synchronized, excluding queue wait; for lock-step it is the chunk's service time.
+
+\emph{Tiles.} Each photo and variant gets 1 warm-up and 5 timed decodes, with the starting variant rotating each round; only 5 of the 9 cyclic offsets were used, so the 256\,px variants never went first (per round and variant, the median over photos of sample divided by that photo's median stays within 1.12\% of 1 in every included run: 0.61\% on CLIC, 0.95--1.12\% on Tecnick). A photo's latency is the median of its 5 samples, and a process's latency the median over photos. Speedup against \texttt{whole} is the inverse geometric mean over photos of the latency ratio. The plan called for 3 warm-ups and 10 samples; it was trimmed by a user decision so that the campaign fit in about 11 GPU-hours. BD-rate \cite{bjontegaard2001bd} is computed on dataset-mean curves with a cubic fit of $\log_{10}$ bpp against PSNR, integrated over the common PSNR interval only. The bpp counts every byte of the complete file, and PSNR is computed on float RGB. Peak memory is \texttt{torch.cuda.max\_memory\_allocated}, including the resident model.
+
+\emph{Repetition.} Each workload ran in 3 fresh processes, one after another. Every reported value is the median [min, max] of the three per-process values; samples are never pooled across processes.
+
+\subsection{Power guard and the battery incident}
+
+During the first CLIC tile run the laptop switched to battery. The GPU was power-capped and ran about 4$\times$ slower: one whole decode took 5.7\,s against 1.36\,s for photos of the same size. That run was stopped, kept and excluded. It was rerun under a driver script that waits for AC power and aborts a run if AC drops. The power log shows no counted tile run on battery. The Kodak runs finished before the switch, and their \texttt{serial-session} throughput agrees within 0.2\% across the three processes.
+
+\section{Results}
+
+\subsection{Multi-image throughput on Kodak}
+
+\begin{table*}[!t]
+\caption{Kodak multi-image decoding. Median [min, max] across 3 processes. Throughput, speedup and latency on the reporting split (Kodak 07--24); the last column is the speedup on the development split (Kodak 01--06). Every speedup is relative to \texttt{serial-session} (native-overlap, one image at a time) in the same process.}
+\label{tab:kodak}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Variant & Throughput (img/s) & Speedup, reporting & p50 latency (ms) & p90 latency (ms) & Speedup, development \\
+\midrule
+\texttt{serial-session} & 6.117 [6.113, 6.121] & 1.000 [1.000, 1.000] & 165.8 [165.6, 165.8] & 167.6 [167.4, 168.3] & 1.000 [1.000, 1.000] \\
+\texttt{upstream-serial} & 5.836 [5.815, 5.844] & 0.954 [0.950, 0.956] & 173.8 [173.5, 173.8] & 175.7 [175.5, 176.4] & 0.954 [0.954, 0.956] \\
+\texttt{native-serial} & 6.066 [6.055, 6.074] & 0.992 [0.989, 0.994] & 167.1 [167.0, 167.2] & 169.5 [169.2, 169.9] & 0.992 [0.991, 0.993] \\
+\texttt{engine-1} & 6.133 [6.130, 6.136] & 1.003 [1.002, 1.003] & 165.2 [165.1, 165.4] & 167.1 [167.0, 167.6] & 1.003 [1.002, 1.003] \\
+\texttt{threads-2} & 7.171 [7.157, 7.171] & 1.172 [1.170, 1.173] & 280.0 [279.8, 280.8] & 288.7 [288.5, 288.9] & 1.171 [1.169, 1.172] \\
+\texttt{threads-3} & 7.461 [7.441, 7.465] & 1.219 [1.216, 1.221] & 394.1 [391.6, 394.5] & 420.5 [419.8, 425.7] & 1.215 [1.208, 1.215] \\
+\texttt{threads-4} & 7.589 [7.580, 7.608] & 1.240 [1.239, 1.245] & 500.2 [499.3, 501.8] & 605.9 [602.1, 614.6] & 1.214 [1.210, 1.216] \\
+\texttt{lockstep-2} & 6.445 [6.433, 6.449] & 1.053 [1.052, 1.055] & 311.9 [311.6, 312.6] & 314.6 [314.5, 314.9] & 1.043 [1.042, 1.045] \\
+\texttt{lockstep-4} & 6.352 [6.340, 6.356] & 1.038 [1.036, 1.040] & 450.7 [450.2, 451.3] & 652.0 [650.2, 653.0] & 1.044 [1.043, 1.046] \\
+\texttt{processes-2} & 5.738 [5.725, 5.743] & 0.937 [0.936, 0.939] & 344.9 [344.3, 345.7] & 358.9 [358.8, 360.1] & 0.937 [0.936, 0.937] \\
+\texttt{processes-4} & 5.692 [5.677, 5.701] & 0.930 [0.928, 0.933] & 694.9 [693.2, 696.8] & 716.6 [715.0, 718.2] & 0.924 [0.921, 0.927] \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:kodak} and Fig.~\ref{fig:speedup} give the Kodak results. Four threads give the best throughput, 7.589\,img/s or 1.240$\times$ [1.239, 1.245] the baseline; three threads give 1.219$\times$ and two 1.172$\times$. \texttt{engine-1} is 1.003$\times$, so the new decoder with one worker is as fast as the baseline, and the thread gains come from concurrency rather than a faster single decode. The two controls are slower than the baseline (0.954$\times$ and 0.992$\times$), so the gains are measured against the fastest of the three one-at-a-time decoders. Lock-step gains only 1.053$\times$ and 1.038$\times$, and separate processes lose throughput: 0.937$\times$ and 0.930$\times$. The throughput ranges are narrow, at most about 0.5\% of the median.
+
+Threads raise throughput but not single-photo latency. At four threads the p50 latency is 500.2\,ms against 165.8\,ms for the baseline (3.0$\times$), in exchange for 1.24$\times$ more images per second. No multi-image variant lowers single-photo latency. On the development split the ranking is the same, except that \texttt{threads-4} (1.214$\times$) gains nothing over \texttt{threads-3} (1.215$\times$). A likely reason, not separately measured, is that a development pass holds only 6 photos, so its last 2 photos run with only 2 images in flight.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.4cm,
+  ybar, bar width=8pt,
+  ymin=0.8, ymax=1.3,
+  xmin=0.4, xmax=11.6,
+  xtick={1,2,3,4,5,6,7,8,9,10,11},
+  xticklabels={serial-session,upstream-serial,native-serial,engine-1,threads-2,threads-3,threads-4,lockstep-2,lockstep-4,processes-2,processes-4},
+  xticklabel style={rotate=60, anchor=east, font=\scriptsize\ttfamily},
+  yticklabel style={font=\scriptsize},
+  ylabel={Throughput speedup},
+  ylabel style={font=\footnotesize},
+  ymajorgrids=true,
+]
+\addplot[fill=gray!45, draw=black, error bars/.cd, y dir=both, y explicit]
+  table[row sep=\\, x=i, y=med,
+        y error plus expr={\thisrow{hi}-\thisrow{med}},
+        y error minus expr={\thisrow{med}-\thisrow{lo}}] {
+  i med lo hi \\
+  1 1.000 1.000 1.000 \\
+  2 0.954 0.950 0.956 \\
+  3 0.992 0.989 0.994 \\
+  4 1.003 1.002 1.003 \\
+  5 1.172 1.170 1.173 \\
+  6 1.219 1.216 1.221 \\
+  7 1.240 1.239 1.245 \\
+  8 1.053 1.052 1.055 \\
+  9 1.038 1.036 1.040 \\
+  10 0.937 0.936 0.939 \\
+  11 0.930 0.928 0.933 \\
+};
+\draw[dashed] (axis cs:0.4,1) -- (axis cs:11.6,1);
+\end{axis}
+\end{tikzpicture}
+\caption{Kodak reporting-split throughput speedup over \texttt{serial-session}, median of 3 processes with min--max error bars (the ranges are too narrow to see at this scale). The vertical axis starts at 0.8; the dashed line marks 1.0.}
+\label{fig:speedup}
+\end{figure}
+
+\subsection{Tile-parallel decoding of large photos}
+
+\begin{table*}[!t]
+\caption{Tile-parallel decoding. Speedup in single-photo latency against \texttt{whole} (native-overlap decode of the whole-image file), median [min, max] across 3 processes, beside the BD-rate of the tiled files against the whole-image files and the peak GPU memory of \texttt{tiled-4} (of \texttt{whole} in the reference rows). Tile sizes are in pixels.}
+\label{tab:tiles}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccccrc@{}}
+\toprule
+Tile & \texttt{tiled-1} & \texttt{tiled-2} & \texttt{tiled-4} & \texttt{lockstep-4} & BD-rate & Peak MiB, \texttt{tiled-4} \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{CLIC (41 photos)}} \\
+whole & \multicolumn{4}{c}{reference: latency 1393.1 [1390.2, 1394.9] ms} & -- & 3246 [3246, 3246] \\
+512 & 1.052 [1.048, 1.052] & 1.215 [1.214, 1.216] & 1.294 [1.293, 1.294] & 1.096 [1.095, 1.098] & +3.25\% & 1880 [1842, 1906] \\
+256 & 0.800 [0.796, 0.801] & 0.953 [0.953, 0.954] & 1.034 [1.033, 1.034] & 1.046 [1.044, 1.046] & +11.15\% & 1574 [1566, 1580] \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Tecnick (100 photos)}} \\
+whole & \multicolumn{4}{c}{reference: latency 672.7 [672.4, 673.2] ms} & -- & 1549 [1549, 1549] \\
+512 & 0.966 [0.964, 0.968] & 1.119 [1.118, 1.121] & 1.199 [1.199, 1.200] & 1.016 [1.015, 1.017] & +4.30\% & 1055 [1054, 1055] \\
+256 & 0.755 [0.752, 0.757] & 0.891 [0.890, 0.893] & 0.963 [0.962, 0.963] & 0.981 [0.980, 0.981] & +11.28\% & 760 [757, 766] \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:tiles} and Fig.~\ref{fig:scatter} give the tile results. With 512\,px tiles and four workers, the median CLIC latency falls from 1393.1 to 1037.2\,ms [1036.8, 1037.3]; the per-photo geometric-mean speedup is 1.294$\times$ (the ratio of those medians is 1.343$\times$), at a BD-rate of +3.25\%. On Tecnick it falls from 672.7 to 560.6\,ms [560.0, 561.0], a geometric-mean speedup of 1.199$\times$, at +4.30\%. At $\lambda = 0.0067$ the 512\,px tiles raise the mean CLIC rate from 0.1990 to 0.2047\,bpp and lower the PSNR from 33.99 to 33.97\,dB. Peak GPU memory falls, because only a few tiles are decoded at a time: with four workers on 512\,px tiles, from 3246 to 1880\,MiB on CLIC (42\% lower) and from 1549 to 1055\,MiB on Tecnick (32\% lower). No variant ran out of memory.
+
+The 256\,px tiles do not pay. With one worker they are 0.800$\times$ on CLIC and 0.755$\times$ on Tecnick; four workers recover only 1.034$\times$ on CLIC and remain slower than \texttt{whole} on Tecnick (0.963$\times$), at a BD-rate of about +11\%. Lock-step loses to threads at 512\,px (1.096$\times$ against 1.294$\times$ on CLIC) but is slightly ahead at 256\,px (1.046$\times$ against 1.034$\times$ on CLIC, 0.981$\times$ against 0.963$\times$ on Tecnick), where both stay near or below 1. On CLIC even \texttt{tiled-1} is 5\% faster than \texttt{whole}; the reason was not investigated. On Tecnick \texttt{tiled-1} is 3\% slower (0.966$\times$); at 1200\,px, five of the nine 512\,px tiles are edge tiles only 176\,px wide or tall.
+
+Strong scaling from one tile worker plateaus where the Kodak threads do. From 1 to 2 and 4 workers at 512\,px, latency falls by 1.16$\times$ and 1.24$\times$ on both datasets, the same plateau near 1.24$\times$ that \texttt{threads-4} reaches over \texttt{engine-1} on Kodak; 256\,px tiles reach 1.28--1.30$\times$ over their slower one-worker decode. Smaller photos gain less: the six CLIC photos labelled \emph{reporting} (about 1.3 megapixels at the median) gain 1.238$\times$ at 512\,px and lose at 256\,px (0.994$\times$), while the 33 \emph{reserved} photos (median 2.8 megapixels) gain 1.302$\times$.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.6cm,
+  xmin=-0.8, xmax=12.8, ymin=0.7, ymax=1.35,
+  xlabel={BD-rate against whole (\%)},
+  ylabel={Latency speedup against whole},
+  label style={font=\footnotesize},
+  tick label style={font=\scriptsize},
+  legend pos=south west,
+  legend style={font=\scriptsize},
+  grid=major,
+]
+\addplot[only marks, mark=*, mark size=2pt, nodes near coords, point meta=explicit symbolic,
+  every node near coord/.append style={font=\tiny, anchor=east, xshift=-1.5pt}]
+  coordinates {(3.25,1.052) [1] (3.25,1.215) [2] (3.25,1.294) [4]
+               (11.15,0.800) [1] (11.15,0.953) [2] (11.15,1.034) [4]};
+\addlegendentry{CLIC, tiled-$K$}
+\addplot[only marks, mark=square, mark size=2pt, nodes near coords, point meta=explicit symbolic,
+  every node near coord/.append style={font=\tiny, anchor=west, xshift=1.5pt}]
+  coordinates {(4.30,0.966) [1] (4.30,1.119) [2] (4.30,1.199) [4]
+               (11.28,0.755) [1] (11.28,0.891) [2] (11.28,0.963) [4]};
+\addlegendentry{Tecnick, tiled-$K$}
+\addplot[only marks, mark=triangle*, mark size=2.5pt] coordinates {(0,1.000)};
+\addlegendentry{whole}
+\draw[dashed] (axis cs:-0.8,1) -- (axis cs:12.8,1);
+\end{axis}
+\end{tikzpicture}
+\caption{Single-photo latency speedup against BD-rate cost for thread-parallel tile decoding. Labels give the worker count $K$. The left clusters are 512\,px tiles and the right clusters 256\,px tiles. Lock-step points are in Table~\ref{tab:tiles}.}
+\label{fig:scatter}
+\end{figure}
+
+\subsection{Phase breakdown and the serial fraction}
+\label{sec:phases}
+
+\begin{table}[!t]
+\caption{Per-image phases of \texttt{engine-1} from the timeline pass over all 24 Kodak photos, median [min, max] across 3 processes.}
+\label{tab:phases}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcr@{}}
+\toprule
+Phase & ms per image & Share \\
+\midrule
+hyper ($z$ indices, $h_s$) & 4.05 [4.05, 4.07] & 2.5\% \\
+prior (steps 2--11) & 80.73 [80.71, 80.78] & 49.6\% \\
+rans (12 calls) & 3.25 [3.14, 3.35] & 2.0\% \\
+synthesis ($g_s$) & 74.85 [74.69, 75.00] & 46.0\% \\
+\midrule
+total & 162.91 [162.80, 162.98] & 100\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:phases} splits one \texttt{engine-1} decode into four phases recorded with host timestamps. \emph{Hyper} covers the $z$ indices, $h_s$ and the first blocking index copy; \emph{prior} covers latent steps 2--11, each ending in a blocking index copy; \emph{rans} is the 12 CPU rANS calls; \emph{synthesis} is the final latent update, $g_s$ and a stream synchronize. The prior networks and synthesis take almost all of the time; CPU rANS takes 2.0\%. The prior time per step is 1.34\,ms in s1, 2.34--3.22\,ms in s2 and 10.82--12.61\,ms in s3, so about 71 of the 81\,ms belong to the six full-resolution steps.
+
+Fig.~\ref{fig:phases} shows how the per-image phases change with the number of threads. CPU rANS barely changes, because the native coder releases the GIL and runs on separate cores. Every other phase stretches: relative to \texttt{engine-1}, the prior phase takes 1.91$\times$, 2.75$\times$ and 3.55$\times$ as long at $K = 2, 3, 4$, and synthesis 1.49$\times$, 2.06$\times$ and 2.56$\times$. The mean number of images in flight is 1.99, 2.95 and 3.89, so the workers are not starved for work. Each added worker gains less: +16.9\%, then +4.0\%, then +1.9\% (median of the per-process gains; range 1.7--1.9\%).
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=4.6cm,
+  xbar stacked, bar width=9pt,
+  xmin=0, xmax=560,
+  ytick={1,2,3,4},
+  yticklabels={engine-1,threads-2,threads-3,threads-4},
+  yticklabel style={font=\scriptsize\ttfamily},
+  xticklabel style={font=\scriptsize},
+  y dir=reverse,
+  enlarge y limits=0.18,
+  xlabel={Per-image time in the timeline pass (ms)},
+  xlabel style={font=\footnotesize},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=4},
+]
+\addplot[fill=white, draw=black] coordinates {(4.05,1) (9.58,2) (16.85,3) (35.18,4)};
+\addlegendentry{hyper}
+\addplot[fill=gray!40, draw=black] coordinates {(80.73,1) (154.40,2) (221.74,3) (287.14,4)};
+\addlegendentry{prior}
+\addplot[fill=black, draw=black] coordinates {(3.25,1) (3.25,2) (3.19,3) (3.45,4)};
+\addlegendentry{rans}
+\addplot[fill=gray!75, draw=black] coordinates {(74.85,1) (111.38,2) (153.67,3) (192.22,4)};
+\addlegendentry{synthesis}
+\end{axis}
+\end{tikzpicture}
+\caption{Per-image phase times (median across 3 processes) as threads are added. Every image's GPU-side phases stretch as the images share the GPU; CPU rANS stays between 3.19 and 3.45\,ms.}
+\label{fig:phases}
+\end{figure}
+
+\emph{Amdahl bound.} Let $s$ be the fraction of one image's decode that needs the GPU to itself, so that only $1-s$ can overlap with other images. With $K$ images in flight, Amdahl's law \cite{amdahl1967validity} bounds the speedup by
+\begin{equation}
+S(K) = \frac{1}{s + (1-s)/K}, \qquad S(\infty) = \frac{1}{s}.
+\end{equation}
+Host timestamps show which phase the host is in, not whether the GPU is busy, so the phases bound $s$ from two sides. (a) If every GPU-side phase holds the GPU for its whole duration and only rANS overlaps, $s = 1 - \mathrm{rans}/\mathrm{total} = 0.980$. (b) If only synthesis holds the GPU and the prior loop overlaps freely, $s = \mathrm{synthesis}/\mathrm{total} = 0.459$. Table~\ref{tab:amdahl} compares both predictions with the measured speedups. The measurement falls inside the bracket, far from both ends. It refutes (a): 1.240$\times$ exceeds that ceiling of 1.020$\times$. It also shows that (b) overshoots, by 17\% at $K = 2$ and 36\% at $K = 4$, because the prior loop is the phase that stretches most.
+
+\emph{Karp--Flatt metric.} The experimentally determined serial fraction \cite{karp1990measuring},
+\begin{equation}
+e(K) = \frac{1/S(K) - 1/K}{1 - 1/K},
+\end{equation}
+computed per process from the measured speedups, is 0.707, 0.731 and 0.742 on the reporting split for $K = 2, 3, 4$ (Table~\ref{tab:amdahl}). About three quarters of a serial decode behaves as if it cannot overlap. Because $e$ rises with $K$, contention overhead grows with every image added. An independent development probe agrees: one process decoding one image at a time kept the GPU busy 76.1\% and 73.5\% of the time (nvidia-smi sampling). Taking that share as $s$ gives $S(4) = 1.22$--$1.25$ and $S(\infty) = 1.31$--$1.36$; the measured reporting speedups lie between 0.6\% below and 3.1\% above those predictions.
+
+\begin{table}[!t]
+\caption{Amdahl predictions from the two phase-based bounds on $s$, measured \texttt{threads-$K$} speedups and the Karp--Flatt serial fraction $e(K)$, all medians across 3 processes (speedup ranges in Table~\ref{tab:kodak}).}
+\label{tab:amdahl}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & $K=2$ & $K=3$ & $K=4$ & $K=\infty$ \\
+\midrule
+(a) $s = 0.980$ & 1.010 & 1.013 & 1.015 & 1.020 \\
+(b) $s = 0.459$ & 1.370 & 1.563 & 1.682 & 2.18 \\
+Measured, reporting & 1.172 & 1.219 & 1.240 & -- \\
+Measured, development & 1.171 & 1.215 & 1.214 & -- \\
+\midrule
+$e(K)$, reporting & 0.707 & 0.731 & 0.742 & -- \\
+$e(K)$, development & 0.708 & 0.735 & 0.765 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Exactness}
+
+All 11 Kodak variants were exact in all 3 processes. Every output of every warm-up, timed and timeline pass was compared with \texttt{torch.equal} against the audited native-overlap reference: 10,464 decodes per process and 31,392 in the campaign. The controls and both lock-step variants were audited on all four quantities in every process before timing. The thread engine was audited on all four quantities on all 24 Kodak files with one and with four workers in the integration tests; within the timed campaign, the thread variants were checked on pixels. All tiled variants matched their per-tile references, and 22,842 warm-up and timed tile decodes were compared after their timers. During development, one \texttt{processes-4} image once failed \texttt{torch.equal}; that record was not kept. A dedicated recheck of 984 child decodes and the 1,344 \texttt{processes-4} decodes of each campaign process were all exact. A final milestone run of the code at commit \texttt{c910fa8}, after the campaign, passed 107 unit tests and 40 integration tests with no skips. The integration suite includes the exactness tests on all 24 Kodak photos and on real CLIC and Tecnick tiles, and it fails rather than skips when data, CUDA, the checkpoint or the native coder is missing.
+
+\section{Discussion}
+
+\emph{Why threads help.} A serial decode has twelve blocking index copies per image; after each, the GPU waits for the host to decode symbols, upload them and issue the next kernels. Only 2.1\% of the \texttt{engine-1} timeline has no GPU-side phase open, yet two threads gain 16.9\%, about eight times that share, so most idle GPU time must lie inside the GPU-side phases, where the host issues kernels one by one or waits on a copy. A second image's work fills those gaps. This is inferred from host timestamps, the measured speedups and the development GPU-busy sample; no GPU-side trace was recorded.
+
+\emph{Why the gain plateaus at 3--4 threads.} Two threads fill most of the gaps. Beyond that the prior phase stretches almost in proportion to $K$, and the Karp--Flatt fraction rises with $K$. With $s$ near 0.75, the Amdahl bound $1/e$ is about 1.35--1.41$\times$ (a rough bound, since $e$ rises with $K$); \texttt{threads-4} reaches 1.24$\times$, and threads on Kodak and 512\,px tile workers on CLIC and Tecnick stop near 1.24$\times$ over their one-worker version (256\,px tiles reach 1.28--1.30$\times$ over a slower one-worker decode). This is consistent with a GPU-bound limit, but the GIL serializing kernel launches cannot be ruled out.
+
+\emph{Why lock-step batching barely helps.} Chunks must share one orientation, which limits \texttt{lockstep-4} to a mean chunk of 2.6 reporting photos. Synthesis, 46\% of a decode, runs per image to stay exact. Batching the prior saves about 7\,ms per image in chunks of two and nothing in chunks of four. And a chunk is still one chain with 12 blocking copies: batching enlarges kernels but does not fill idle gaps with other work, as threads do.
+
+\emph{Why separate processes lose.} Each process has its own CUDA context and model copy. Without the Multi-Process Service the GPU time-slices between contexts, so each process gets about $1/K$ of the GPU and p50 latency grows linearly: 344.9\,ms at two processes and 694.9\,ms at four. This mechanism is standard CUDA behaviour and was not measured separately.
+
+\emph{Why 256\,px tiles do not pay.} Each tile is a full HPCM decode with its own 12-step chain and fixed costs, and a 2048$\times$1365 photo has 48 tiles at 256\,px against 12 at 512\,px. These per-tile costs are a plausible but unmeasured reason for the one-worker slowdown. The rate cost grows too: about 3--4 times as many tiles give a BD-rate 2.6--3.4 times larger.
+
+\emph{Latency against throughput.} At four threads an image takes 3.0$\times$ its solo time for 1.24$\times$ more images per second, and queue wait, which our latency excludes, makes this worse. Threads suit batch decoding; three threads give almost the same throughput (1.219$\times$) at a p50 of 394.1\,ms. Tiles are the only route we found to lower single-photo latency, and they pay in rate, seams and a separate file format.
+
+\section{Limitations}
+
+\begin{itemize}
+\item \emph{One GPU, one timing checkpoint.} All timing ran on one RTX 3070 Laptop GPU with $\lambda = 0.0067$. Nothing here shows how the results transfer to another GPU, rate or desktop card. Part 1 measured only Kodak; tiles were measured only on CLIC and Tecnick.
+\item \emph{Development photos have been seen.} Kodak 01--06 were used throughout development, so the Kodak headline uses 07--24. Only the CLIC \emph{reserved} label is clean: development checks, tests and the demo used both development photos and two reporting photos, and an aborted run touched the six reporting photos plus one more, while none of the 33 reserved photos was used. Tecnick has no split, and two of its photos were used in integration tests.
+\item \emph{The GIL-versus-GPU plateau is unresolved.} Host timestamps cannot separate the GIL from the GPU as the cause of the plateau, and no GPU profiler trace was taken.
+\item \emph{The processes-4 mismatch is unexplained.} The single \texttt{torch.equal} failure of 2026-11-20 did not recur in 984 recheck decodes or the campaign, but it was seen once and has no explanation.
+\item \emph{Tile seams are visible.} In a demo crop across a tile boundary, the tiled decode shows a line where tone and texture change. Neither PSNR nor BD-rate captures it, and no perceptual metric was measured.
+\item \emph{Protocol and scope.} Tile timing used 1 warm-up and 5 samples instead of the planned 3 and 10. BD-rate comes from one process per dataset (the files are byte-identical across processes). No Kodak memory was recorded, and reduced-precision synthesis was not combined with parallel decoding.
+\end{itemize}
+
+\section{Conclusion}
+
+On one laptop GPU, with exact decoding throughout, multi-image parallel decoding makes an already optimized HPCM decoder faster in throughput but not in single-photo latency; only tiling lowers single-photo latency, at a rate cost. Four threads on four CUDA streams raise Kodak throughput 1.240$\times$ over native-overlap measured in the same session, with bit-identical output and no rate cost, at 3.0$\times$ the per-image latency. On large photos, 512\,px tiles with four workers cut latency 1.294$\times$ on CLIC and 1.199$\times$ on Tecnick (per-photo geometric means), at a BD-rate of +3.25\% and +4.30\% and a visible seam. Lock-step batching, separate processes and 256\,px tiles do not pay. The measured serial fraction of about three quarters quantifies the plateau near 1.24$\times$. It is consistent with a GPU-bound limit, but the GIL cannot be ruled out; if the GPU is the limit, faster GPU work rather than more overlap would be needed to go further.
+
+The code, the raw reports and the evidence document accompany the paper. A live decoder-ladder demonstration (\texttt{scripts/demo\_live.py}) runs HPCM decoder variants and a Kodak throughput race on the laptop and shows tile-seam close-ups. It was run live on the laptop; none of its timings are reported here, and every number in this paper comes from the three-process campaign.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

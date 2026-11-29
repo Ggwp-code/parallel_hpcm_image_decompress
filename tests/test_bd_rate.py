@@ -37,6 +37,11 @@ class BdRateTest(unittest.TestCase):
         bad[3] = (bad[3][0], 29.0)  # PSNR drops while rate rises
         self.assertIn("undefined", bd_rate(curve(PSNR), bad))
 
+    def test_non_positive_rate_undefined(self):
+        bad = curve(PSNR)
+        bad[0] = (0.0, bad[0][1])
+        self.assertIn("non-positive rate", bd_rate(curve(PSNR), bad)["undefined"])
+
     def test_three_points_undefined(self):
         self.assertIn("undefined", bd_rate(curve(PSNR[:3]), curve(PSNR[:3])))
 

@@ -2,6 +2,8 @@
 
 Live numbers are one run in this process; repeated-measurement evidence is shown only
 from --evidence aggregate JSON files and is labelled separately. Needs CUDA + native coder.
+
+Superseded by scripts/demo_live.py and kept because docs/parallel-decoding-evidence.md cites its seam and PSNR output.
 """
 
 import argparse

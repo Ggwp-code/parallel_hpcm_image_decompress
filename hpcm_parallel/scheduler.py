@@ -1,6 +1,8 @@
 """Multi-image HPCM decoding: K worker threads on their own CUDA streams, and lock-step batching.
 
 Model weights are shared and read-only; every per-image state lives inside one decode_batch call.
+
+One decode at a time per model: do not run two ParallelDecoder instances, or session.decode/encode_file, concurrently on the same model.
 """
 
 from itertools import groupby
@@ -43,11 +45,13 @@ class ParallelDecoder:
                     error = None
                 except Exception as exc:  # a corrupt stream or OOM fails only its own job
                     item, error = {'image': None, 'evidence': None}, f'{type(exc).__name__}: {exc}'
-                results[index] = {**item, 'error': error, 'worker': worker,
-                                  'start_ns': start, 'end_ns': time.monotonic_ns()}
-                if timeline is not None:
-                    timeline.extend((phase, index, begin, end) for phase, _, begin, end in local)
-                done.put(index)
+                try:
+                    results[index] = {**item, 'error': error, 'worker': worker,
+                                      'start_ns': start, 'end_ns': time.monotonic_ns()}
+                    if timeline is not None:
+                        timeline.extend((phase, index, begin, end) for phase, _, begin, end in local)
+                finally:
+                    done.put(index)  # always signal, or decode_all would wait forever
 
     def _decode(self, blob, audit, timeline, stream):
         shape = unpack_bitstream(bytes(blob), self.session.checkpoint_sha256)['padded_hw']

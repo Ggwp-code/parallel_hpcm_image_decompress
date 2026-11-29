@@ -37,7 +37,7 @@ The baseline is `serial-session`. It is this repository's exact native decoder w
 **Protocol** (`scripts/evaluate_parallel_decoding.py`, one fresh process per run)
 - An exact audit runs before any timing. Every variant then gets 2 warm-up passes over all 24 photos.
 - Timing uses 11 rounds, with the variant order shifted every round (a cyclic Latin square). Each visit times 3 passes of each split. That gives 33 timed passes per variant, split and process.
-- In this cyclic square each variant always has the same predecessor (`serial-session` follows `processes-4` in 10 of 11 rounds). The carry-over costs about 0.5% on the first development pass only, and the medians do not move.
+- In this cyclic square each variant always has the same predecessor (`serial-session` follows `processes-4` in 10 of 11 rounds). The carry-over costs `serial-session` 0.42-0.53% on its first development pass (median over rounds of the first pass against the median of the other two passes in the same round, per session), and about 0% on the reporting split (-0.08 to 0.02%). The 33-pass development median moves by at most 0.11% against the median of its other 22 passes.
 - One extra untimed pass per variant, over all 24 photos, records the phase timeline.
 - Three fresh processes ran one after another: `results/parallel-kodak-20261127-s1`, `-s2` and `-s3`, each with `report.json` and a log beside it.
 
@@ -282,7 +282,7 @@ These are reporting-split medians across processes; the ranges are in section 1.
 
 **Timing** (`scripts/evaluate_tiled_decoding.py`)
 - Checkpoint 0.0067. Each photo and variant gets 1 warm-up and 5 timed decodes, with the starting variant rotating each round.
-- The tile runs used only 5 of the 9 cyclic offsets (`scripts/evaluate_tiled_decoding.py:88`), so the 256 px variants never went first. Per-round sample-to-median ratios stay within 0.6% for every tile variant.
+- The tile runs used only 5 of the 9 cyclic offsets (`scripts/evaluate_tiled_decoding.py:88`), so the 256 px variants never went first. Per round and variant, the median over photos of sample divided by that photo's median stays within 1.12% of 1 in every included run (0.61% on CLIC, 0.95-1.12% on Tecnick).
 - The timer is CUDA-synchronized around the complete decode of the saved file. A photo's latency is the median of its 5 samples.
 
 **Statistics** (aggregator)

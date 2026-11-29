@@ -25,7 +25,7 @@ One light theme only: projectors wash out dark themes, and the page is never emb
 
 | Token | Value | Used for |
 | --- | --- | --- |
-| `--accent` | `#1F5BD6` | The race and run buttons, ticked checkboxes, the selected rung (left marker), the leader's bar once it has finished, the picked thumbnail, tiles and Kodak photos being decoded, keyboard focus |
+| `--accent` | `#1F5BD6` | The race and run buttons (and Replay in replay mode), ticked checkboxes, the selected rung (left marker), the leader's bar once it has finished, the picked thumbnail, tiles and Kodak photos being decoded, keyboard focus |
 
 Nothing else uses the accent. White text on it is 6.0:1.
 
@@ -33,7 +33,7 @@ Nothing else uses the accent. White text on it is 6.0:1.
 
 | Token | Value | Used for |
 | --- | --- | --- |
-| `--error` | `#B42318` | Failure text only: a failed rung, a failed job |
+| `--error` | `#B42318` | Failure text (a failed rung, a failed job) and the one validity warning: "GPU power-capped at <x> W (default <y> W): these times are not representative" |
 
 ### Data colours: the four decode phases
 
@@ -87,22 +87,27 @@ No other icons.
 ## States
 
 - **Loading:** a photo pick shows its prepare steps (encode each file, check the stock decoder) in the photo frame, each with a spinner or a check and its time. Thumbnails show the surface colour until they load. The photo list shows a spinner while it loads.
-- **Busy:** while a job runs, the status line names it ("Measuring rung 2 of 5: + native rANS decoder"), the running rung shows a spinner, and buttons that would start a second job are disabled. A 409 says another job is running and the page follows that job's progress instead of starting one; a 503 says the GPU is held by another program and nothing was measured.
-- **Error:** in `--error` text, it says what failed and what is kept ("Rungs measured before the failure are kept"). A failed rung shows its error on its own row.
+- **Busy:** while a job runs, the status line names it ("Measuring rung 2 of 5: + native rANS decoder"), the running rung shows a spinner, and buttons that would start a second job are disabled. A 409 keeps "Another job is already running on the GPU, so nothing new was started." on the status line, followed by that job's live status, until that job ends; a 503 says the GPU is held by another program and nothing was measured.
+- **Error:** in `--error` text, it says what failed and what is kept ("Rungs measured before the failure are kept"). A failed rung shows its error on its own row, on one line, with the full text in its tooltip, the photo frame and the reasons. A race that stops early keeps its measured rungs, says its photos were not saved, and shows no winner line and no Replay.
+- **Validity:** when the recording's GPU power limit is below its default, a warning line in `--error` sits above the photo and in the Kodak section; when both limits are known, a muted "GPU power limit <x> W." line follows the race footer. Unknown values show nothing.
 - **Empty:** says what to do next ("Pick a photo above") or, in replay, that the session has no such run. Missing numbers read "not available"; a missing reference draws no tick.
 
 ## Layout
 
-- **Section 1 fills the first screen** (`100dvh`, minimum 600 px): headline, then the photo picker (a fixed two-row thumbnail grid that scrolls inside itself, so 100 Tecnick photos never push the page), then the ladder (left, at most 500 px, 620 px on screens of 1600x960 and up) beside the photo panel (the rest of the width). The photo is sized by container units to the space left, so the ladder and photo stay on screen at 1280x720.
+- **Section 1 fills the first screen** (`100dvh`, minimum 600 px, 8 px between its three groups): headline, then the photo picker (a thumbnail grid at most two rows tall that scrolls inside itself, so 100 Tecnick photos never push the page, and a short list leaves no blank band), then the ladder (left, at most 500 px, 620 px on screens of 1600x960 and up) beside the photo panel (the rest of the width). The photo is sized by container units to the space left, so the ladder and photo stay on screen at 1280x720.
 - **The tile-boundary zoom replaces the photo inside the photo frame** while it is open; the cost line and its toggle stay under it. At 1280x720 there is no room for both.
 - **Sections 2 and 3** follow in normal flow, 48 px apart. Under 900 px wide everything stacks in one column.
+
+## Exactness wording
+
+Exactness is always scoped to a file. The whole-file rungs (native, overlap) are bit-exact with Stock HPCM. A tiled rung is bit-exact only with the serial decode of its own tiled file, which is a different file with its own byte and PSNR cost. FP16 is never exact. The winner lines keep these apart: "Same file, bit-exact with Stock HPCM", "Tiled file: ... bit-exact with the serial decode of that file; the file costs ...", and "Fastest overall". The headline claims nothing about pixels for the whole ladder.
 
 ## Motion
 
 Motion only answers an action or shows a measurement:
 
-- bars grow on one shared clock during a replay, at real speed;
-- a rung's bar grows to its time when its result arrives during a live race (300 ms);
+- bars grow on one shared clock during a replay, at real speed by default. A speed switch beside Replay (1x, 0.25x, 0.1x) slows the next replay, race or Kodak; while slowed the status line reads "Replayed 4x slower than real time (measured times unchanged)", and the clock still shows measured time. R replays the race;
+- a rung's bar grows to its time when its result arrives during a live race (300 ms); polls update widths and text in place, so the transition runs and tooltips survive;
 - a decoded photo or tile appears when its decode ends (150 ms fade);
 - the spinner turns while GPU work runs.
 

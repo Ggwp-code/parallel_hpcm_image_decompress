@@ -17,6 +17,7 @@ const WORKERS = [1, 2, 3, 4];
 const NA = 'not available';
 const LIVE = 'Measured just now, one decoder at a time on this GPU, replayed side by side.';
 const ANATOMY = 'instrumented pass, not the timed one';
+const CAMPAIGN = '2026-11-27 campaign';  // hpcm_demo/reference.py reads only the tiled-*-20261127-* and 20261127 aggregate reports
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 const ICON = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/>',
@@ -37,6 +38,7 @@ let kshown = null, kFresh = false, kSel = 4, seamK = -1;
 let running = null, krunning = null;  // rung id / worker count being measured right now
 let anim = null, clock = Infinity, kclock = Infinity;  // one rAF handle; Infinity = final state
 let scale = 1, kscale = 1;
+let rate = 1;  // replay speed: 1 = real time; the clock still shows measured time
 const rows = {}, krows = {};
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -58,6 +60,7 @@ const results = race => Object.fromEntries(((race && race.rungs) || []).map(r =>
 const timed = race => ((race && race.rungs) || []).filter(r => !r.error && num(r.ms));
 const fastest = list => list.length ? list.reduce((a, b) => b.ms < a.ms ? b : a) : null;
 const ticksLocked = () => mode !== 'live' || (!!job && job.kind !== 'prepare');  // ticking is fine while a photo is prepared
+const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };  // polls must not rebuild unchanged DOM
 const lastIndex = (arr, f) => { for (let i = arr.length - 1; i >= 0; i--) if (f(arr[i])) return i; return -1; };
 
 async function getJSON(path) {
@@ -90,10 +93,10 @@ function stop() {
 function play(T, tick, done) {
   stop();
   if (REDUCED.matches) { tick(T); done(); return; }
-  const a = anim = {T, tick, done, t0: performance.now()};
+  const a = anim = {T, tick, done, t0: performance.now(), rate};
   const frame = () => {
     if (anim !== a) return;
-    const t = Math.min(performance.now() - a.t0, T);
+    const t = Math.min((performance.now() - a.t0) * a.rate, T);
     tick(t);
     if (t < T) a.raf = requestAnimationFrame(frame);
     else { anim = null; done(); }
@@ -104,26 +107,35 @@ function play(T, tick, done) {
 
 // ---------- the ladder ----------
 
+const TRACK = '<i class="bar"></i><i class="ref" tabindex="0" role="img" hidden></i><span class="err" hidden></span>';
+
+function setRef(el, tip, left) {  // a hidden tick draws nothing: no campaign data, no tick
+  el.hidden = !tip;
+  if (!tip) return;
+  el.style.left = left;
+  el.dataset.tip = tip;
+  el.setAttribute('aria-label', tip);
+}
+
 function buildLadder() {
   $('#rungs').innerHTML = RUNGS.map(([id, label]) => `<li class="rung" data-id="${id}">
       <input type="checkbox" aria-label="Race ${esc(label)}"><button type="button" class="name" title="Show this decode in the photo panel">${esc(label)}</button>
-      <span class="ms"></span><span class="mark"></span><div class="track"></div></li>`).join('');
+      <span class="ms"></span><span class="mark"></span><div class="track">${TRACK}</div></li>`).join('');
   for (const li of $$('#rungs .rung')) {
     const id = li.dataset.id, el = rows[id] = {li, cb: $('input', li), name: $('.name', li), ms: $('.ms', li),
-      mark: $('.mark', li), track: $('.track', li)};
+      mark: $('.mark', li), bar: $('.bar', li), ref: $('.ref', li), err: $('.err', li)};
     el.cb.onchange = () => { el.cb.checked ? ticks.add(id) : ticks.delete(id); layoutLadder(); paintLadder(clock); controls(); };
     el.name.onclick = () => select(id);
   }
 }
 
-function refTick(r, T) {
-  const ref = r && r.reference;
-  if (!ref || !num(ref.median_ms)) return '';  // the campaign did not time this rung or photo: no tick
+function refTip(r) {
+  const ref = r && !r.error && r.reference;
+  if (!ref || !num(ref.median_ms)) return '';  // the campaign did not time this rung or photo
   const n = ref.processes, set = DS[shown.photo.dataset] || shown.photo.dataset;
-  const tip = `median of ${num(n) ? n : NA} ${n === 1 ? 'run' : 'runs'} on ${set}: ${ms(ref.median_ms)}` +
+  return `${CAMPAIGN}: median of ${num(n) ? n : NA} ${n === 1 ? 'run' : 'runs'} on ${set}: ${ms(ref.median_ms)}` +
     (num(ref.min_ms) && num(ref.max_ms) ? ` (range ${ms(ref.min_ms)} to ${ms(ref.max_ms)})` : '') +
     (num(n) && n < 3 ? '; fewer than 3 processes, not a reported result' : '');
-  return `<i class="ref" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}" style="left:${pct(ref.median_ms, T)}"></i>`;
 }
 
 function markIcon(r) {
@@ -146,9 +158,13 @@ function layoutLadder() {
     el.li.classList.toggle('fail', !!(r && r.error));
     el.li.classList.toggle('sel', id === sel);
     el.name.setAttribute('aria-pressed', String(id === sel));
-    el.mark.innerHTML = id === running ? icon('spinner', 'measuring now') : markIcon(r);
-    el.track.innerHTML = r && r.error ? `<span class="err">${esc(r.error)}</span>` : `<i class="bar"></i>${refTick(r, scale)}`;
-    el.bar = $('.bar', el.track);
+    setHTML(el.mark, id === running ? icon('spinner', 'measuring now') : markIcon(r));
+    const tip = refTip(r), failed = !!(r && r.error);
+    setRef(el.ref, tip, tip ? pct(r.reference.median_ms, scale) : '');
+    el.bar.hidden = failed;
+    el.err.hidden = !failed;
+    el.err.textContent = failed ? r.error : '';
+    el.err.title = failed ? r.error : '';  // the row shows one line; the frame and the reasons show it in full
     el.ms.classList.toggle('wait', id === running);
     el.lead = !!lead && lead.id === id;
   }
@@ -159,7 +175,7 @@ function paintLadder(t) {
   for (const [id, el] of Object.entries(rows)) {
     const r = res[id], ok = r && !r.error && num(r.ms);
     el.ms.textContent = ok ? ms(Math.min(t, r.ms)) : id === running ? 'measuring' : r && r.error ? 'failed' : '';
-    if (el.bar) el.bar.style.width = ok ? pct(Math.min(t, r.ms), scale) : '0';
+    el.bar.style.width = ok ? pct(Math.min(t, r.ms), scale) : '0';
     el.li.classList.toggle('lead', !!ok && el.lead && t >= r.ms);
   }
 }
@@ -225,30 +241,30 @@ function steps(j) {
 function layoutPhoto() {
   const p = (shown && shown.photo) || pick, r = shown && results(shown)[sel];
   const hw = p && p.hw;
-  $('#cap').innerHTML = p ? `<span><b>${esc(p.stem)}</b>, ${esc(DS[p.dataset] || p.dataset)}${hw ? `, ${hw[1]} x ${hw[0]} px` : ''}</span>` +
-    (r && !(job && job.body) ? `<span>Showing: ${esc(LABEL[r.id] || r.id)}</span>` : '') : '';
-  const frame = $('#frame');
-  $('#verdict').innerHTML = '';
-  $('#cost').innerHTML = '';
-  if (job && job.body && job.kind !== 'kodak') {
-    frame.innerHTML = steps(job);
-    return;
+  setHTML($('#cap'), p ? `<span><b>${esc(p.stem)}</b>, ${esc(DS[p.dataset] || p.dataset)}${hw ? `, ${hw[1]} x ${hw[0]} px` : ''}</span>` +
+    (r && !(job && job.body) ? `<span>Showing: ${esc(LABEL[r.id] || r.id)}</span>` : '') : '');
+  let frame = '', said = '', costLine = '';
+  if (job && job.body && job.kind !== 'kodak') frame = steps(job);
+  else if (!p) frame = `<p class="empty">${mode === 'live' ? 'Pick a photo above. It is encoded once, whole and as 512 px and 256 px tiles; then race the ticked rungs on it.' : 'This session has no race.'}</p>`;
+  else if (r && r.error) frame = `<p class="empty err">${esc(LABEL[r.id] || r.id)} failed: ${esc(r.error)}</p>`;
+  else if (shown && shown.partial) {  // a race that stopped early saved no images
+    frame = '<p class="empty">The decoded photos of this race were not saved because it stopped early. The times on the ladder were measured.</p>';
+    said = verdict(r);
+  } else if (!r) frame = `<p class="empty">${mode === 'live' ? "Tick rungs and press Race. Each rung's decoded photo appears here when its decode ends." : 'This rung was not in the recorded race.'}</p>`;
+  else if (!r.img || !hw) frame = `<p class="empty">Decoded photo ${NA}.</p>`;
+  else {
+    if (seamK >= 0 && r.file === 't512' && shown.seams && shown.seams[seamK]) frame = seamView(r);
+    else {
+      const [H, W] = hw;
+      const covers = (r.tiles || []).map(t => `<div class="cover" style="left:${pct(t.left, W)};top:${pct(t.top, H)};width:${pct(t.w, W)};height:${pct(t.h, H)}"></div>`).join('');
+      frame = `<div class="pic" style="--ar:${W / H}"><img alt="${esc(LABEL[r.id])}: decoded photo" src="${esc(url(r.img))}">${covers}</div>`;
+    }
+    said = verdict(r);
+    costLine = cost(r);
   }
-  if (!p) frame.innerHTML = `<p class="empty">${mode === 'live' ? 'Pick a photo above. It is encoded once, whole and as 512 px and 256 px tiles; then race the ticked rungs on it.' : 'This session has no race.'}</p>`;
-  else if (!r) frame.innerHTML = `<p class="empty">${mode === 'live' ? "Tick rungs and press Race. Each rung's decoded photo appears here when its decode ends." : 'This rung was not in the recorded race.'}</p>`;
-  else if (r.error) frame.innerHTML = `<p class="empty err">${esc(LABEL[r.id] || r.id)} failed: ${esc(r.error)}</p>`;
-  else if (!r.img || !hw) frame.innerHTML = `<p class="empty">Decoded photo ${NA}.</p>`;
-  else if (seamK >= 0 && r.file === 't512' && shown.seams && shown.seams[seamK]) {
-    frame.innerHTML = seamView(r);
-    $('#verdict').innerHTML = verdict(r);
-    $('#cost').innerHTML = cost(r);
-  } else {
-    const [H, W] = hw;
-    const covers = (r.tiles || []).map(t => `<div class="cover" style="left:${pct(t.left, W)};top:${pct(t.top, H)};width:${pct(t.w, W)};height:${pct(t.h, H)}"></div>`).join('');
-    frame.innerHTML = `<div class="pic" style="--ar:${W / H}"><img alt="${esc(LABEL[r.id])}: decoded photo" src="${esc(url(r.img))}">${covers}</div>`;
-    $('#verdict').innerHTML = verdict(r);
-    $('#cost').innerHTML = cost(r);
-  }
+  setHTML($('#frame'), frame);
+  setHTML($('#verdict'), said);
+  setHTML($('#cost'), costLine);
 }
 
 function paintPhoto(t) {
@@ -271,13 +287,27 @@ function sentence() {
     (m.created ? `; latest recording ${String(m.created).replace('T', ' ')}.` : '.');
 }
 
+// Exactness is scoped to the file: the whole-file rungs match Stock HPCM's pixels; a tiled rung matches only the
+// serial decode of its own tiled file, which is a different file with a byte and PSNR cost.
 function finale(on) {
-  const list = timed(shown), best = fastest(list), st = list.find(r => r.id === 'stock');
-  const exact = fastest(list.filter(r => (r.exact || {}).equal === true)), show = on && best && !job && shown.rungs.some(r => r.img);
-  const vsStock = r => st && st !== r ? `, against ${ms(st.ms)} for Stock HPCM` : '';
-  $('#winner').innerHTML = show ? `Fastest: <b>${esc(LABEL[best.id])}</b>, ${ms(best.ms)}${exact && exact !== best ? '' : vsStock(best)}.` +
-    (exact && exact !== best ? `<br>Fastest bit-exact: <b>${esc(LABEL[exact.id])}</b>, ${ms(exact.ms)}${vsStock(exact)}.` : '') : '';
-  $('#said').textContent = show ? sentence() : '';
+  const list = timed(shown), show = on && list.length && !job && !shown.partial && list.some(r => r.img);
+  if (!show) { $('#winner').innerHTML = ''; $('#said').textContent = ''; return; }
+  const exactOf = r => (r.exact || {}).equal === true;
+  const st = list.find(r => r.id === 'stock'), all = fastest(list);
+  const same = fastest(list.filter(r => r.file === 'whole' && (r.id === 'stock' || exactOf(r))));
+  const tiled = fastest(list.filter(r => r.file !== 'whole' && (r.id === 'tiles512-1' || exactOf(r))));
+  const lines = [];
+  if (same) lines.push(`Same file, bit-exact with Stock HPCM: <b>${esc(LABEL[same.id])}</b>, ${ms(same.ms)}${st && st !== same ? ` (Stock HPCM ${ms(st.ms)})` : ''}.`);
+  if (tiled) {
+    const f = shown.photo.files || {}, w = (f.whole || {}).bytes, b = (f[tiled.file] || {}).bytes, wp = same && same.psnr_db;
+    const costs = [num(w) && num(b) && w > 0 && `${signed(100 * (b - w) / w)}% bytes`,
+      num(wp) && num(tiled.psnr_db) && `${signed(tiled.psnr_db - wp, 2)} dB PSNR`].filter(Boolean);
+    lines.push(`Tiled file: <b>${esc(LABEL[tiled.id])}</b>, ${ms(tiled.ms)}, ${tiled.id === 'tiles512-1' ? 'the serial decode of that file'
+      : 'bit-exact with the serial decode of that file'}${costs.length ? `; the file costs ${costs.join(' and ')}` : ''}.`);
+  }
+  if (all !== same && all !== tiled) lines.push(`Fastest overall: <b>${esc(LABEL[all.id])}</b>, ${ms(all.ms)}.`);
+  $('#winner').innerHTML = lines.join('<br>');
+  $('#said').textContent = sentence();
 }
 
 function paint(t) {
@@ -310,12 +340,20 @@ function select(id) {
   paint(clock);
 }
 
+const slowNote = () => rate < 1 ? `Replayed ${Math.round(1 / rate)}x slower than real time (measured times unchanged)` : '';
+
 function replayRace() {
   const T = Math.max(0, ...timed(shown).map(r => r.ms));
-  if (!T || job) return;
+  if (!T || job || shown.partial) return;
   if (seamK >= 0) { seamK = -1; layoutPhoto(); }
   finale(false);
-  play(T, paint, () => { clock = Infinity; finale(true); });
+  note('race', slowNote());
+  play(T, paint, () => {
+    clock = Infinity;
+    note('race', '');
+    finale(true);
+    if (fresh >= 0 && session.races[fresh] === shown) fresh = -1;  // "just now" holds for the first replay only
+  });
 }
 
 // ---------- section 2: why each rung is faster, or not ----------
@@ -355,7 +393,8 @@ function reasons(race) {
     } else if (id === 'tiles512-4') {
       const one = t('tiles512-1'), o = t('overlap');
       const parts = [one && `${times(one / v)} as fast as 1 worker on the same tiles`, o && `${times(o / v)} as fast as the whole-photo decoder`].filter(Boolean);
-      text = parts.length ? `${parts.join(', and ')}.` + (one && one / v < 3 ? ' The 4 workers share one GPU, so the gain is far from 4x.' : '') : `${ms(v)}.`;
+      text = (parts.length ? `${parts.join(', and ')}.` + (one && one / v < 3 ? ' The 4 workers share one GPU, so the gain is far from 4x.' : '') : `${ms(v)}.`) +
+        " Its pixels match the 1-worker decode of the same tiled file exactly, not Stock HPCM's.";
     } else if (id === 'tiles256-4') {
       const q = t('tiles512-4'), f = files.t256 || {};
       const extra = num(f.bytes) && num(wholeBytes) && wholeBytes > 0 ? `; the 256 px file is ${signed(100 * (f.bytes - wholeBytes) / wholeBytes)}% larger than the whole file` : '';
@@ -371,7 +410,8 @@ function reasons(race) {
 
 function drawWhy() {
   const body = $('#why-body'), race = shown && !job && timed(shown).length ? shown : null;
-  $('#why-sub').textContent = race ? `Timelines: one ${(race.anatomy && race.anatomy.label) || ANATOMY}. The sentences use the timed results above.` : '';
+  $('#why-sub').textContent = !race ? '' : race.partial ? 'This race stopped early: no instrumented pass ran, and the sentences use the rungs it measured.'
+    : `Timelines: one ${(race.anatomy && race.anatomy.label) || ANATOMY}. The sentences use the timed results above.`;
   if (!race) {
     body.innerHTML = `<p class="muted">${job && job.kind === 'race' ? 'The phase timelines and one reason per rung appear when this race is saved.'
       : mode === 'live' ? 'Race a photo above; its phase timelines and one reason per rung appear here.' : 'This session has no race.'}</p>`;
@@ -381,7 +421,8 @@ function drawWhy() {
   const T = Math.max(1, ...[...(whole || []), ...(tiles || [])].map(x => x[4]).filter(num));
   const legend = `<p class="legend">${PHASES.map(([k, name]) => `<span><i class="ph-${k}"></i>${name}</span>`).join('')}</p>`;
   let tls = '';
-  if (whole) {
+  if (race.partial) tls = `<p class="muted">Phase timelines: ${NA}.</p>`;
+  else if (whole) {
     const end = Math.max(...whole.map(x => x[4])), cpu = whole.filter(x => x[0] === 'rans').reduce((s, x) => s + x[4] - x[3], 0);
     tls += timeline('Whole photo, the + CPU/GPU overlap decoder', `CPU entropy decoding takes ${ms(cpu)} of the ${ms(end)} pass; the GPU phases take the rest.`, whole, ['decoder'], T);
   } else tls += `<p class="muted">Whole-photo timeline: ${NA}${a.whole_error ? ` (${esc(a.whole_error)})` : ''}.</p>`;
@@ -389,29 +430,27 @@ function drawWhy() {
     const lanes = Math.max(...tiles.map(x => x[2]).filter(num)) + 1, n = new Set(tiles.map(x => x[1])).size;
     tls += timeline('512 px tiles, 4 workers', `${n} tiles on ${lanes} workers sharing one GPU; the worker lanes run at the same time.`, tiles,
       Array.from({length: lanes}, (_, k) => `worker ${k + 1}`), T);
-  } else if (results(race)['tiles512-4']) tls += `<p class="muted">Tile timeline: ${NA}${a['tiles512-4_error'] ? ` (${esc(a['tiles512-4_error'])})` : ''}.</p>`;
-  body.innerHTML = `<div class="tls">${legend}${tls}</div><ul class="reasons">${reasons(race)}</ul>`;
+  } else if (!race.partial && results(race)['tiles512-4']) tls += `<p class="muted">Tile timeline: ${NA}${a['tiles512-4_error'] ? ` (${esc(a['tiles512-4_error'])})` : ''}.</p>`;
+  body.innerHTML = `<div class="tls">${race.partial ? '' : legend}${tls}</div><ul class="reasons">${reasons(race)}</ul>`;
 }
 
 // ---------- section 3: the Kodak throughput ladder ----------
 
 function buildKodak() {
   $('#kruns').innerHTML = WORKERS.map(w => `<li class="rung krun" data-w="${w}"><button type="button" class="name">` +
-    `${w === 1 ? '1 worker, one photo at a time' : w + ' workers'}</button><span class="ms"></span><span class="x"></span><span class="mark"></span><div class="track"></div></li>`).join('');
+    `${w === 1 ? '1 worker, one photo at a time' : w + ' workers'}</button><span class="ms"></span><span class="x"></span><span class="mark"></span><div class="track">${TRACK}</div></li>`).join('');
   for (const li of $$('#kruns .krun')) {
     const w = +li.dataset.w;
-    krows[w] = {li, name: $('.name', li), ms: $('.ms', li), x: $('.x', li), mark: $('.mark', li), track: $('.track', li)};
+    krows[w] = {li, name: $('.name', li), ms: $('.ms', li), x: $('.x', li), mark: $('.mark', li), bar: $('.bar', li), ref: $('.ref', li)};
     krows[w].name.onclick = () => { kSel = w; layoutKodak(); paintKodak(kclock); };
   }
 }
 
-function kodakTick(w, serial, T) {
-  const ref = kshown && kshown.reference && kshown.reference[w], P = evidence && evidence.kodak && evidence.kodak.processes;
-  if (!ref || !num(ref.median) || ref.median <= 0 || !serial || !num(serial.wall_ms)) return '';
+function kodakTip(ref) {
+  const P = evidence && evidence.kodak && evidence.kodak.processes;
   const x3 = v => v.toFixed(3) + 'x';  // the Kodak ranges are narrower than 0.01x
-  const tip = `median of ${num(P) ? P + ' runs' : 'the repeated runs'} on Kodak (reporting split): ${x3(ref.median)} the serial throughput` +
+  return `${CAMPAIGN}: median of ${num(P) ? P + ' runs' : 'the repeated runs'} on Kodak (reporting split): ${x3(ref.median)} the serial throughput` +
     (num(ref.min) && num(ref.max) ? ` (range ${x3(ref.min)} to ${x3(ref.max)})` : '') + '; tick = this serial time divided by it';
-  return `<i class="ref" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}" style="left:${pct(serial.wall_ms / ref.median, T)}"></i>`;
 }
 
 function layoutKodak() {
@@ -423,17 +462,18 @@ function layoutKodak() {
     el.li.classList.toggle('sel', w === kSel);
     el.li.classList.toggle('off', !r && w !== krunning);
     el.name.setAttribute('aria-pressed', String(w === kSel));
-    el.mark.innerHTML = w === krunning ? icon('spinner', 'measuring now') : !r || !num(r.identical) ? ''
-      : r.identical === n ? icon('check', `${n} of ${n} identical to the serial decode`) : icon('cross', `${r.identical} of ${n} identical to the serial decode`);
-    el.track.innerHTML = `<i class="bar"></i>${w > 1 ? kodakTick(w, serial, kscale) : ''}`;
-    el.bar = $('.bar', el.track);
+    setHTML(el.mark, w === krunning ? icon('spinner', 'measuring now') : !r || !num(r.identical) ? ''
+      : r.identical === n ? icon('check', `${n} of ${n} identical to the serial decode`) : icon('cross', `${r.identical} of ${n} identical to the serial decode`));
+    const ref = w > 1 && kshown && kshown.reference && kshown.reference[w];
+    const tick = ref && num(ref.median) && ref.median > 0 && serial && num(serial.wall_ms);
+    setRef(el.ref, tick ? kodakTip(ref) : '', tick ? pct(serial.wall_ms / ref.median, kscale) : '');
     el.x.textContent = w > 1 && r && serial && num(r.wall_ms) && num(serial.wall_ms) ? times(serial.wall_ms / r.wall_ms) : '';
     el.lead = !!lead && lead.id === w;
     el.run = r;
   }
-  const run = runs[kSel], photos = (run && run.photos) || [];
-  $('#kgrid').innerHTML = (photos.length ? photos : Array.from({length: 24}, () => ({}))).map(p =>
-    `<div class="cell">${p.thumb ? `<img alt="Kodak ${esc(p.id)}" src="${esc(url(p.thumb))}">` : ''}</div>`).join('');
+  const run = runs[kSel], photos = (run && run.photos) || [], saved = !(kshown && kshown.partial);  // a running job has saved no thumbnails yet
+  setHTML($('#kgrid'), (photos.length ? photos : Array.from({length: 24}, () => ({}))).map(p =>
+    `<div class="cell">${saved && p.thumb ? `<img alt="Kodak ${esc(p.id)}" src="${esc(url(p.thumb))}">` : ''}</div>`).join(''));
 }
 
 function paintKodak(t) {
@@ -480,7 +520,13 @@ function replayKodak() {
   const T = Math.max(0, ...((kshown && kshown.runs) || []).map(r => r.wall_ms).filter(num));
   if (!T || job) return;
   kfinale(false);
-  play(T, paintKodak, () => { kclock = Infinity; kfinale(true); });
+  note('kodak', slowNote());
+  play(T, paintKodak, () => {
+    kclock = Infinity;
+    note('kodak', '');
+    kfinale(true);
+    kFresh = false;  // "just now" holds for the first replay only
+  });
 }
 
 // ---------- jobs (live mode) ----------
@@ -503,19 +549,19 @@ function jobStatus(j) {
 }
 
 function progress(j) {
-  note(j.kind, jobStatus(j), false, true);
+  note(j.body ? j.kind : j.origin, j.prefix + jobStatus(j), false, true);
   if (!j.body) return;  // a job started elsewhere: its status line is all this page shows
   const run = j.steps.find(s => s.state === 'running');
   if (j.kind === 'kodak') {
     krunning = run ? workersOf(run.label) : null;
-    kshown = {runs: j.partial.runs || [], reference: kshown && kshown.reference};
+    kshown = {runs: j.partial.runs || [], reference: kshown && kshown.reference, partial: true};
     layoutKodak();
     paintKodak(Infinity);
     return;
   }
   if (j.kind === 'race') {
     running = (run && IDS.find(x => LABEL[x] === run.label)) || null;
-    shown = {photo: {dataset: pick.dataset, stem: pick.stem, hw: pick.hw, files: {}}, rungs: j.partial.rungs || [], seams: []};
+    shown = {photo: {dataset: pick.dataset, stem: pick.stem, hw: pick.hw, files: {}}, rungs: j.partial.rungs || [], seams: [], partial: true};
     layoutLadder();
     paintLadder(Infinity);
   }
@@ -537,8 +583,9 @@ async function start(body) {
   controls();
   if (!res) return note(body.kind, `Could not reach the demo server: ${out.error}`, true);
   if (res.status === 409) {
-    note(body.kind, 'Another job is already running on the GPU, so nothing new was started.', true);
-    if (out.id) await follow(out.id, null);
+    const busy = 'Another job is already running on the GPU, so nothing new was started.';
+    note(body.kind, busy, true);
+    if (out.id) await follow(out.id, null, body.kind, busy + ' Running now: ');  // the sentence stays until that job ends
     return;
   }
   if (res.status === 503) return note(body.kind, 'The GPU is held by another program, so nothing was measured. Saved results stay on screen.', true);
@@ -546,9 +593,10 @@ async function start(body) {
   await follow(out.id, body);
 }
 
-async function follow(id, body) {
+// body: the request this page made, or null for a job started elsewhere (then origin is the status line to use)
+async function follow(id, body, origin = null, prefix = '') {
   stop();
-  job = {id, body, kind: body ? body.kind : 'race', state: 'running', steps: [], partial: {}};
+  job = {id, body, origin, prefix, kind: body ? body.kind : null, state: 'running', steps: [], partial: {}};
   document.body.classList.add('busy');
   $('#rungs').classList.toggle('live', job.kind === 'race');
   controls();
@@ -574,9 +622,9 @@ async function follow(id, body) {
 
 async function finish(j) {
   const what = {prepare: 'Preparing the photo', race: 'The race', kodak: 'The Kodak run'}[j.kind] || 'The job';
-  const kept = j.kind === 'race' && (j.partial.rungs || []).length ? ' Rungs measured before the failure are kept on the ladder.' : '';
-  if (j.state === 'done') note(j.kind, '');
-  else note(j.kind, `${what} failed: ${j.error || NA}.${kept}`, true);
+  const kept = j.body && j.kind === 'race' && (j.partial.rungs || []).length ? ' Rungs measured before the failure are kept on the ladder.' : '';
+  const line = j.body ? j.kind : j.origin, failed = j.state === 'done' ? '' : `${what} failed: ${j.error || NA}.${kept}`;
+  note(line, failed, !!failed);
   if (j.kind === 'prepare' && j.body) {
     layoutLadder();
     layoutPhoto();
@@ -587,7 +635,7 @@ async function finish(j) {
   try {
     session = (await getJSON('/api/session')).session || {};
   } catch (e) {
-    note(j.kind, `Could not reload the session: ${e.message}`, true);
+    note(line, `${failed ? failed + ' ' : ''}Could not reload the session: ${e.message}`, true);  // keeps the failure in view
   }
   session.races = session.races || [];
   footer();
@@ -608,6 +656,8 @@ async function finish(j) {
     layoutLadder();  // keep the partial results of a failed race on the ladder
     layoutPhoto();
     paint(Infinity);
+    finale(false);
+    drawWhy();
   } else show(i >= 0 ? session.races[i] : null);
   if (mode === 'live') drawThumbs();
 }
@@ -617,8 +667,8 @@ function controls() {
   $('#go').hidden = $('#kgo').hidden = !live;
   $('#go').disabled = !!job || !pick || !IDS.some(id => ticks.has(id));
   $('#kgo').disabled = !!job;
-  $('#replay').disabled = !!job || !timed(shown).some(r => r.img);
-  $('#kreplay').disabled = !!job || !(kshown && kshown.runs && kshown.runs.length);
+  $('#replay').disabled = !!job || !shown || !!shown.partial || !timed(shown).some(r => r.img);
+  $('#kreplay').disabled = !!job || !(kshown && !kshown.partial && kshown.runs && kshown.runs.length);
   $('#replay').className = $('#kreplay').className = live ? 'quiet' : 'primary';
   $('#thumbs').setAttribute('aria-busy', String(!!job));
   for (const el of Object.values(rows)) el.cb.disabled = ticksLocked();
@@ -680,6 +730,12 @@ function footer() {
   const parts = [m.created && `latest recording ${String(m.created).replace('T', ' ')}`, m.gpu,
     m.checkpoint_sha256 && `checkpoint ${String(m.checkpoint_sha256).slice(0, 12)}`, m.source_revision && `revision ${String(m.source_revision).slice(0, 7)}`].filter(Boolean);
   $('#prov').textContent = `${where}.${parts.length ? ' ' + parts.join(', ') + '.' : ''}`;
+  // A power-capped GPU silently runs slow; meta holds the latest recording's limits, null when unknown.
+  const lim = m.gpu_power_limit_w, def = m.gpu_power_default_w, W = v => +v.toFixed(1) + ' W';
+  const capped = num(lim) && num(def) && lim < def ? `GPU power-capped at ${W(lim)} (default ${W(def)}): these times are not representative.` : '';
+  for (const id of ['#capped', '#kcapped']) { $(id).textContent = capped; $(id).hidden = !capped; }
+  $('#power').textContent = num(lim) && num(def) ? `GPU power limit ${W(lim)}.` : '';
+  $('#power').hidden = !$('#power').textContent;
 }
 
 async function init() {
@@ -710,6 +766,17 @@ async function init() {
       $$('[data-ds]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
       loadList();
     };
+  });
+  $$('[data-rate]').forEach(b => {  // applies to the next replay, race or Kodak
+    b.onclick = () => {
+      rate = +b.dataset.rate;
+      $$('[data-rate]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    };
+  });
+  document.addEventListener('keydown', e => {  // R replays the race: one key for the presenter
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.key !== 'r' && e.key !== 'R')) return;
+    e.preventDefault();
+    replayRace();
   });
   let failed = '';
   try {

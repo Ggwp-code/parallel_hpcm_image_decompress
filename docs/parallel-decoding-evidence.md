@@ -37,6 +37,7 @@ The baseline is `serial-session`. It is this repository's exact native decoder w
 **Protocol** (`scripts/evaluate_parallel_decoding.py`, one fresh process per run)
 - An exact audit runs before any timing. Every variant then gets 2 warm-up passes over all 24 photos.
 - Timing uses 11 rounds, with the variant order shifted every round (a cyclic Latin square). Each visit times 3 passes of each split. That gives 33 timed passes per variant, split and process.
+- In this cyclic square each variant always has the same predecessor (`serial-session` follows `processes-4` in 10 of 11 rounds). The carry-over costs about 0.5% on the first development pass only, and the medians do not move.
 - One extra untimed pass per variant, over all 24 photos, records the phase timeline.
 - Three fresh processes ran one after another: `results/parallel-kodak-20261127-s1`, `-s2` and `-s3`, each with `report.json` and a log beside it.
 
@@ -163,9 +164,9 @@ How to read the columns:
 What the threads do:
 - **CPU rANS runs truly in parallel.** Its per-image time barely changes with K, because the native coder releases the GIL and the CPU has 16 threads. The host-only time is fully hidden: the share of the pass with no GPU-side phase open falls from 2.1% to at most 0.05%.
 - **The images share the GPU.** Every image's prior and synthesis take longer as K grows. The prior stretches almost in proportion to K: 1.91x at K = 2 and 3.55x at K = 4. Each prior step ends in a blocking copy, so it waits for its own kernels, and those now share the GPU with the other images' work.
-- **K = 2 fills most of the idle gaps.** It gains 16.9%. After that the GPU is close to saturated: K = 3 adds 4.0% and K = 4 only 1.9%. Each extra image in flight adds 108-115 ms to every image's p50 latency.
+- **K = 2 fills most of the idle gaps.** It gains 16.9%. After that the GPU is close to saturated: K = 3 adds 4.0% and K = 4 only 1.9%. Each extra image in flight adds 106-115 ms to every image's p50 latency.
 - **The workers are not starved.** At K = 4 there are 3.8-3.9 images in flight; the workers are waiting on the shared GPU.
-- **Open question:** whether the ceiling is the GPU itself or Python's GIL serializing kernel launches across threads (section 7).
+- **Open question:** whether the plateau is the GPU itself or Python's GIL serializing kernel launches across threads (section 7).
 
 ### 2.4 Lock-step: exact, but only about 1.05x
 
@@ -235,7 +236,7 @@ The experimentally determined serial fraction is e(K) = (1/S(K) - 1/K) / (1 - 1/
 - **About three quarters of a serial decode behaves as non-overlappable:** e is 0.71-0.74 on the reporting split.
 - **e rises with K.** A fixed serial fraction would give a constant e. The rise means that contention overhead grows with every image added, which is why K = 4 gains so little.
 - **A cross-check, independent of these timelines.** Take the spike's single-process GPU-busy share (73.5% and 76.1%, section 2.2) as s. Amdahl then predicts S(2) = 1.14-1.15, S(3) = 1.19-1.21, S(4) = 1.22-1.25 and S(infinity) = 1.31-1.36. The measured reporting speedups are between 0.6% below and 3.1% above these values. The spike is a development probe, so this is supporting evidence, not proof. It does fit a simple picture: the serial part is the time the GPU spends executing kernels, and what threads overlap is its idle time.
-- **Implication.** With s near 0.75, overlapping independent decodes on this GPU has a ceiling of about 1.3x. `threads-4` already reaches 1.24x, and the tiles hit the same wall: 4 workers decode tiles about 1.24x faster than 1 worker (section 5.1). More workers would add little. Going further needs the GPU work itself to get faster, which was not attempted here.
+- **Implication.** With s near 0.75, overlapping independent decodes on this GPU has an Amdahl bound of 1/e, about 1.35-1.41x (e = 0.71-0.74; e rises with K, so 1/e is a rough bound). `threads-4` already reaches 1.24x, and 512 px tiles plateau at the same level: 4 workers decode tiles about 1.24x faster than 1 worker (section 5.1). 256 px tiles reach 1.28-1.30x over their slower one-worker decode. More workers would add little. Going further needs the GPU work itself to get faster, which was not attempted here.
 
 ## 4. Latency trade-off
 
@@ -281,6 +282,7 @@ These are reporting-split medians across processes; the ranges are in section 1.
 
 **Timing** (`scripts/evaluate_tiled_decoding.py`)
 - Checkpoint 0.0067. Each photo and variant gets 1 warm-up and 5 timed decodes, with the starting variant rotating each round.
+- The tile runs used only 5 of the 9 cyclic offsets (`scripts/evaluate_tiled_decoding.py:88`), so the 256 px variants never went first. Per-round sample-to-median ratios stay within 0.6% for every tile variant.
 - The timer is CUDA-synchronized around the complete decode of the saved file. A photo's latency is the median of its 5 samples.
 
 **Statistics** (aggregator)
@@ -321,10 +323,10 @@ These are reporting-split medians across processes; the ranges are in section 1.
 | 512 | +3.25% | 0.1990 to 0.2047 (+2.9%) | 33.99 to 33.97 (-0.02) |
 | 256 | +11.15% | 0.1990 to 0.2203 (+10.7%) | 33.99 to 33.94 (-0.05) |
 
-- **512 px tiles pay.** `tiled-4` cuts the median latency from 1393.1 to 1037.2 ms (1.294x) at a BD-rate of +3.25%. Even `tiled-1` is 5% faster than `whole` on CLIC; the reason was not investigated.
+- **512 px tiles pay.** `tiled-4` cuts the median latency from 1393.1 to 1037.2 ms, a per-photo geometric-mean speedup of 1.294x (the ratio of the two medians is 1.343x), at a BD-rate of +3.25%. Even `tiled-1` is 5% faster than `whole` on CLIC; the reason was not investigated.
 - **256 px tiles do not pay.** `tiled-1` is 0.800x, and 4 workers only recover to 1.034x, at a BD-rate of +11.15%.
-- **Lock-step loses to threads again, as on Kodak:** 1.096x at 512 px and 1.046x at 256 px.
-- **Strong scaling matches the Kodak ceiling.** From 1 worker to 2 and 4 workers, latency falls by 1.16x and 1.24x at 512 px, and by 1.19x and 1.30x at 256 px (ratios of the median latencies in the table). That is the same ceiling of about 1.24x that `threads-4` reaches over `engine-1` on Kodak (section 3.2).
+- **Lock-step loses to threads at 512 px (1.096x against 1.294x), but edges ahead at 256 px** (1.046 [1.044, 1.046] against 1.034 [1.033, 1.034]), where both are near or below whole. On Tecnick the same holds at 256 px (0.981 [0.980, 0.981] against 0.963 [0.962, 0.963]).
+- **Strong scaling plateaus where the Kodak threads do.** From 1 worker to 2 and 4 workers, latency falls by 1.16x and 1.24x at 512 px, and by 1.19x and 1.30x at 256 px (ratios of the median latencies in the table). Gains plateau near 1.24x for threads (`threads-4` over `engine-1` on Kodak, section 3.2) and for 512 px tiles; 256 px tiles reach 1.28-1.30x over their slower one-worker decode.
 
 ### 5.2 Tecnick (100 photos, 1200x1200)
 
@@ -345,7 +347,7 @@ These are reporting-split medians across processes; the ranges are in section 1.
 | 512 | +4.30% | 0.1961 to 0.2041 (+4.0%) | 34.16 to 34.14 (-0.02) |
 | 256 | +11.28% | 0.1961 to 0.2176 (+10.9%) | 34.16 to 34.11 (-0.05) |
 
-- **512 px tiles with 4 workers pay:** 1.199x, from 672.7 to 560.6 ms, at a BD-rate of +4.30%.
+- **512 px tiles with 4 workers pay:** 1.199x (per-photo geometric mean; the medians 672.7 and 560.6 ms agree at 1.200), at a BD-rate of +4.30%.
 - **`tiled-1` is 3% slower than `whole` here (0.966x).** At 1200 px, five of the nine 512 px tiles are edge tiles only 176 px wide or tall.
 - **256 px tiles are slower than whole even with 4 workers** (0.963x), at a BD-rate of +11.28%.
 - **Strong scaling from 1 worker:** 1.16x with 2 workers and 1.24x with 4 at 512 px; 1.18x and 1.28x at 256 px.
@@ -411,7 +413,7 @@ The labels come from the manifest: the photos are sorted by a SHA256 key, the fi
 - **The reporting photos are smaller and gain less.** They range from 0.6 to 2.8 megapixels (about 1.3 at the median), and their whole decode takes 649.4 ms. With 512 px tiles they gain 1.238x; with 256 px tiles they lose (0.994x).
 - **The larger photos gain more.** The reserved photos (median 2.8 megapixels) gain 1.302x, and the two development photos 1.340x.
 - **BD-rate, rate-quality and memory are dataset-wide only;** the aggregate does not split them by label.
-- **No CLIC label is unseen.** This project's development checks and integration tests used both development photos and two of the reporting photos, `philipp-reiner-207` and `michael-durana-82941` (`results/tiled-clic-dev-check-20261127`, `results/m2-parallel-verify-20261127/integration.log`).
+- **Only the reserved photos are clean of development use.** Development checks, integration tests and the demo used both development photos and two reporting photos, `philipp-reiner-207` and `michael-durana-82941` (`results/tiled-clic-dev-check-20261127`, `results/m2-parallel-verify-20261127/integration.log`), and the aborted s1 run touched the 6 reporting photos plus `zugr-108`. None of the 33 `reserved` photos (1.302x) was used by any of these, so that label is the cleanest subset, though no label is wholly unseen.
 
 ### 5.6 Failures and aborted runs
 
@@ -427,7 +429,7 @@ The labels come from the manifest: the photos are sorted by a SHA256 key, the fi
   - In the tiled crop, the boundary shows as a vertical line where tone and texture change. The whole decode has no such line.
   - For that photo, the tiled file is 68,524 bytes against 67,956 (+0.8%), and the PSNR is 30.42 dB against 30.45 dB (`demo.json`).
 - **The metrics miss the seam.** Neither PSNR nor BD-rate captures it, and no perceptual metric was measured.
-- **The class demo is now the decoder-ladder page, `scripts/demo_live.py`.** It shows the same kind of seam zoom: 96 px crops at 512 px tile boundaries (`hpcm_demo/ladder.py`). Its live check on the laptop is still pending, so no ladder numbers are quoted here.
+- **The class demo is now the decoder-ladder page, `scripts/demo_live.py`.** It shows the same kind of seam zoom: 96 px crops at 512 px tile boundaries (`hpcm_demo/ladder.py`). The decoder-ladder demo was verified live on the laptop: the integration test (`results/demo-ladder-verify-20261129.log`, 4 OK) and the full-power session `results/demo-live-20261129-195057` (all exact rungs equal, Kodak identical 24 at K=1-4). No demo timings are quoted here as results.
 
 ## 6. Exactness verdicts
 
@@ -461,6 +463,7 @@ The labels come from the manifest: the photos are sorted by a SHA256 key, the fi
 - Before timing, for every photo and both tile sizes, the one-worker tiled decode was compared at evidence level with a native-overlap decode of every tile.
 - `tiled-2`, `tiled-4` and `lockstep-4` were checked against the same per-tile references, and their stitched image was compared with `torch.equal`.
 - Every warm-up and timed output was compared with `torch.equal` after its timer: 6 decodes x 9 variants per photo, which is 2,214 per CLIC process and 5,400 per Tecnick process (22,842 in all).
+- The tiled decodes used for PSNR at the five non-timing rates were not exactness-audited; only the 0.0067 timing rate was audited per tile.
 - The 0.0067 files are byte-identical across the three processes of each dataset (`encode_identical_across_processes: true`).
 - A tiled file is a different encoding from the whole-image file. Its decode is therefore not pixel-equal to the whole-image decode; that difference is the rate-quality cost and the seam of section 5.
 
@@ -468,8 +471,8 @@ The labels come from the manifest: the photos are sorted by a SHA256 key, the fi
 
 - **One GPU and one checkpoint.** All timing ran on one RTX 3070 Laptop GPU (8 GB) with one checkpoint, `hpcm-base-mse-0.0067`. Nothing here shows how the results move to another GPU, another rate, or a desktop or server card.
 - **Narrow resolutions.** Part 1 measured only Kodak (768x512, both orientations). Part 2 measured only CLIC (up to 2048x1365) and Tecnick (1200x1200). Kodak-size photos were not tiled.
-- **Development photos have been seen before.** Kodak 01-06 were used throughout development, and the Kodak headline uses the reporting split (07-24). No CLIC label is unseen (section 5.5). Tecnick has no split labels.
-- **The GIL-versus-GPU ceiling is an open question.** Python's GIL serializing kernel launches across threads, and the GPU itself, both fit the flattening at 3-4 workers. Host timestamps cannot separate them, and no GPU profiler trace was taken. The GPU idle time of section 2.2 is likewise inferred, from host timestamps, the measured speedups and a development nvidia-smi sample. It was not measured directly.
+- **Development photos have been seen before.** Kodak 01-06 were used throughout development, and the Kodak headline uses the reporting split (07-24). Only the CLIC `reserved` label is clean of development use (section 5.5). Tecnick has no split labels.
+- **The GIL-versus-GPU plateau is an open question.** Python's GIL serializing kernel launches across threads, and the GPU itself, both fit the flattening at 3-4 workers. Host timestamps cannot separate them, and no GPU profiler trace was taken. The GPU idle time of section 2.2 is likewise inferred, from host timestamps, the measured speedups and a development nvidia-smi sample. It was not measured directly.
 - **The runs used several git revisions, with identical measured sources.** Every aggregate carries revision warnings:
   - Kodak s1 ran at `6ba6ca8`, and s2 and s3 at `6fb47af`. The only change between them is `scripts/evaluate_tiled_decoding.py`, which the Kodak runner does not use.
   - CLIC s1b ran at `067da6f`, and s2 and s3 at `21a7129`. Tecnick s1 and s2 ran at `e354f3d`, and s3 at `21a7129`. Between these revisions only demo code, demo tests and docs changed.
@@ -497,13 +500,13 @@ On this GPU (RTX 3070 Laptop, checkpoint 0.0067), with exact decoding throughout
   - `threads-3` gets almost the same throughput (1.219x [1.216, 1.221]) at a p50 of 394.1 ms. Either suits batch decoding.
   - No multi-image configuration lowers single-photo latency.
 - **On large photos, 512 px tiles with 4 workers cut single-photo latency at a few percent BD-rate.**
-  - CLIC: median latency falls from 1393.1 to 1037.2 ms, 1.294x [1.293, 1.294], at a BD-rate of +3.25%.
-  - Tecnick: it falls from 672.7 to 560.6 ms, 1.199x [1.199, 1.200], at +4.30%.
+  - CLIC: the per-photo geometric-mean speedup is 1.294x [1.293, 1.294] (median latency 1393.1 to 1037.2 ms), at a BD-rate of +3.25%.
+  - Tecnick: 1.199x [1.199, 1.200] (median latency 672.7 to 560.6 ms), at +4.30%.
   - The other costs are a visible seam at tile boundaries and a separate tiled file format. Peak GPU memory falls (CLIC 3246 to 1880 MiB).
   - Smaller photos gain less: the CLIC reporting photos (about 1.3 megapixels) gain 1.238x.
 - **256 px tiles do not pay.** With 4 workers they reach only 1.034x on CLIC and are slower than whole on Tecnick (0.963x), at a BD-rate of about +11%.
-- **Lock-step batching and separate processes do not pay.** Lock-step gains 1.04-1.05x on Kodak and at most 1.10x on tiles. Separate processes lose: 0.93x.
-- **Overlap has a ceiling of about 1.24x on this GPU.**
-  - Every overlap approach stops near 1.24x over its one-worker version: `threads-4` over `engine-1`, and `tiled-4` over `tiled-1` on both datasets at 512 px.
-  - This matches the measured serial fraction of about 0.75, for which Amdahl's law gives a ceiling of about 1.3x (section 3).
-  - Going further needs faster GPU work. Whether the GIL or the GPU sets the ceiling remains open.
+- **Lock-step batching and separate processes do not pay.** Lock-step gains 1.04-1.05x on Kodak and at most 1.10x on tiles; it loses to tile threads at 512 px and edges ahead only at 256 px, where both are near or below whole. Separate processes lose: 0.93x.
+- **Overlap gains plateau near 1.24x on this GPU.**
+  - Threads and 512 px tiles stop near 1.24x over their one-worker version: `threads-4` over `engine-1`, and `tiled-4` over `tiled-1` on both datasets. 256 px tiles reach 1.28-1.30x over their slower one-worker decode.
+  - This is consistent with the measured serial fraction of about 0.75: the Amdahl bound 1/e is about 1.35-1.41x (Karp-Flatt e = 0.71-0.74; e rises with K, so 1/e is a rough bound; section 3).
+  - Going further needs faster GPU work. Whether the GIL or the GPU sets the plateau remains open.

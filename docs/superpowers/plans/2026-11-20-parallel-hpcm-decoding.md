@@ -32,7 +32,7 @@ The evaluation scripts measure throughput (Kodak) and tile latency and rate cost
   - medians with the range across at least 3 fresh processes for reported numbers;
   - development and reporting splits reported separately;
   - throughput always reported together with p50/p90 latency.
-- **Commits** use `git -c user.name=swl -c user.email=garvit673@gmail.com commit`. The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never push.
+- **Commits** use `git -c user.name=swl -c user.email=garvit673@gmail.com commit`. Never push.
 
 ## Review Focus
 

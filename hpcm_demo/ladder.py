@@ -54,10 +54,21 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def gpu_power():
+    """Current and default GPU power limit in W (a power-capped GPU silently runs slow); None when unknown."""
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=power.limit,power.default_limit',
+                              '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=10, check=True)
+        limit, default = (float(v) for v in out.stdout.splitlines()[0].split(','))
+    except Exception:
+        limit = default = None
+    return {'gpu_power_limit_w': limit, 'gpu_power_default_w': default}
+
+
 def meta(session):
     rev = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     return {'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'checkpoint_sha256': session.checkpoint_sha256,
-            'gpu': torch.cuda.get_device_name(), 'source_revision': rev or 'unknown'}
+            'gpu': torch.cuda.get_device_name(), 'source_revision': rev or 'unknown', **gpu_power()}
 
 
 def _saved(directory, stem, makers, progress):

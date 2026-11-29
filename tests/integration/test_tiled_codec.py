@@ -61,7 +61,7 @@ class TiledCodecTests(unittest.TestCase):
                         assert_evidence(ref.evidence, result['evidence'])
                     self.assertTrue(torch.equal(decoded['image'], expected))
                     lock = decode_tiled(self.decoder, blob, lockstep=4)
-                    print(f"lockstep4 exact={torch.equal(lock['image'], expected)} {item['path']} tile={tile}")
+                    self.assertTrue(torch.equal(lock['image'], expected), f"lockstep4 {item['path']} tile={tile}")
 
     def test_other_checkpoint_rejected_before_decoding(self):
         other = ResearchHpcmSession('hpcm-base-mse-0.0035')

@@ -4,6 +4,8 @@ import numpy as np
 def _prepare(points):
     if len(points) < 4:
         return None, "fewer than 4 points"
+    if any(p[0] <= 0 for p in points):
+        return None, "non-positive rate"
     pts = sorted(points)
     rate = np.array([p[0] for p in pts], dtype=float)
     psnr = np.array([p[1] for p in pts], dtype=float)

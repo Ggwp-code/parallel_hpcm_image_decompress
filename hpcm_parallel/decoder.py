@@ -3,6 +3,8 @@
 Mirrors HPCM_Base.decompress / decompress_hpcm (third_party/lic-hpcm) in the
 native-overlap order without patching the model or the entropy module, so
 calls may run concurrently. B=1 reproduces session.decode exactly.
+
+One decode at a time per model: do not run two ParallelDecoder instances, or session.decode/encode_file, concurrently on the same model.
 """
 
 from concurrent.futures import ThreadPoolExecutor

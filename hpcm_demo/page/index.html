@@ -3,32 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Parallel HPCM decoding</title>
+<title>HPCM decoder ladder</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="bar">
-  <span class="brand">Parallel HPCM decoding</span>
-  <nav class="acts" aria-label="Acts">
-    <button type="button" data-act="0"><span>1</span> Race</button>
-    <button type="button" data-act="1"><span>2</span> Tiles</button>
-    <button type="button" data-act="2"><span>3</span> Results</button>
-  </nav>
-  <div class="actions">
-    <button type="button" class="run" data-run="race" hidden>Run race</button>
-    <button type="button" class="run" data-run="tiles" hidden>Run tiles</button>
-    <button type="button" id="replay">Replay</button>
-  </div>
-</header>
-<p id="note" hidden></p>
-<p id="status" role="status" hidden></p>
 <main>
-  <section aria-label="Act 1: race"></section>
-  <section aria-label="Act 2: tiles" hidden></section>
-  <section aria-label="Act 3: results" hidden></section>
+  <section id="race" aria-labelledby="headline">
+    <h1 id="headline">How one HPCM photo is decoded, and which changes make it faster without changing a pixel</h1>
+    <div class="picker">
+      <div class="switch" role="group" aria-label="Photo set">
+        <button type="button" data-ds="clic" aria-pressed="true">CLIC</button>
+        <button type="button" data-ds="tecnick" aria-pressed="false">Tecnick</button>
+      </div>
+      <div id="thumbs" class="thumbs" aria-label="Photos"></div>
+      <p id="note" hidden></p>
+    </div>
+    <div class="stage">
+      <div class="ladder">
+        <header>
+          <h2>Decoder ladder</h2>
+          <p class="muted">Each rung adds one change.</p>
+        </header>
+        <ol id="rungs" class="rows"></ol>
+        <div class="go">
+          <button type="button" id="go" class="primary" hidden></button>
+          <button type="button" id="replay" class="quiet" disabled></button>
+        </div>
+        <div class="finale">
+          <p id="state" class="status" role="status"></p>
+          <p id="winner"></p>
+        </div>
+      </div>
+      <figure class="photo">
+        <figcaption id="cap" class="cap"></figcaption>
+        <div id="frame" class="frame"></div>
+        <p id="verdict" class="verdict"></p>
+        <p id="cost" class="cost"></p>
+        <p id="said" class="said"></p>
+      </figure>
+    </div>
+  </section>
+
+  <section id="why" class="sec" aria-labelledby="why-h">
+    <header>
+      <h2 id="why-h">Why each rung is faster, or not</h2>
+      <p class="muted" id="why-sub"></p>
+    </header>
+    <div id="why-body" class="why"></div>
+  </section>
+
+  <section id="kodak" class="sec" aria-labelledby="kodak-h">
+    <header>
+      <h2 id="kodak-h">Many photos at once: the 24 Kodak photos on 1 to 4 workers</h2>
+      <p class="muted">Throughput, not one photo's time: every worker decodes whole photos on the same GPU, and every result is compared with the serial decode.</p>
+    </header>
+    <div class="kbody">
+      <div class="kside">
+        <ol id="kruns" class="rows"></ol>
+        <div class="go">
+          <button type="button" id="kgo" class="primary" hidden></button>
+          <button type="button" id="kreplay" class="quiet" disabled></button>
+          <p id="kstate" class="status" role="status"></p>
+        </div>
+        <p id="ksaid"></p>
+      </div>
+      <div id="kgrid" class="kgrid" aria-label="Kodak photos of the selected run"></div>
+    </div>
+  </section>
 </main>
-<footer><span id="prov"></span><span id="keys"></span></footer>
+<footer id="prov"></footer>
 <script src="app.js"></script>
 </body>
 </html>

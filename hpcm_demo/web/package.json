@@ -1,0 +1,13 @@
+{
+  "name": "hpcm-demo-page",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "svelte": "5.55.9",
+    "vite": "6.4.6"
+  }
+}

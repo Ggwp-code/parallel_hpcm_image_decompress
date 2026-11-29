@@ -10,3 +10,4 @@ __pycache__/
 artifacts/
 *.egg-info/
 build/
+hpcm_demo/web/node_modules/

@@ -8,79 +8,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <section id="race" aria-labelledby="headline">
-    <h1 id="headline">How one HPCM photo is decoded, and what each decoder change does to its time and pixels</h1>
-    <div class="picker">
-      <div class="switch" role="group" aria-label="Photo set">
-        <button type="button" data-ds="clic" aria-pressed="true">CLIC</button>
-        <button type="button" data-ds="tecnick" aria-pressed="false">Tecnick</button>
-      </div>
-      <div id="thumbs" class="thumbs" aria-label="Photos"></div>
-      <p id="note" hidden></p>
-    </div>
-    <div class="stage">
-      <div class="ladder">
-        <header>
-          <h2>Decoder ladder</h2>
-          <p class="muted">Each rung marked + adds one change to the rung above; the last two are alternatives.</p>
-        </header>
-        <ol id="rungs" class="rows"></ol>
-        <div class="go">
-          <button type="button" id="go" class="primary" hidden></button>
-          <button type="button" id="replay" class="quiet" disabled title="Replay (R)" aria-keyshortcuts="r"></button>
-          <div class="switch" id="speed" role="group" aria-label="Replay speed">
-            <button type="button" data-rate="1" aria-pressed="true" title="real time">1x</button>
-            <button type="button" data-rate="0.25" aria-pressed="false" title="4x slower than real time">0.25x</button>
-            <button type="button" data-rate="0.1" aria-pressed="false" title="10x slower than real time">0.1x</button>
-          </div>
-        </div>
-        <div class="finale">
-          <p id="state" class="status" role="status"></p>
-          <p id="winner"></p>
-        </div>
-      </div>
-      <figure class="photo">
-        <figcaption id="cap" class="cap"></figcaption>
-        <p id="capped" class="err" hidden></p>
-        <div id="frame" class="frame"></div>
-        <p id="verdict" class="verdict"></p>
-        <p id="cost" class="cost"></p>
-        <p id="said" class="said"></p>
-        <p id="power" class="said" hidden></p>
-      </figure>
-    </div>
-  </section>
-
-  <section id="why" class="sec" aria-labelledby="why-h">
-    <header>
-      <h2 id="why-h">Why each rung is faster, or not</h2>
-      <p class="muted" id="why-sub"></p>
-    </header>
-    <div id="why-body" class="why"></div>
-  </section>
-
-  <section id="kodak" class="sec" aria-labelledby="kodak-h">
-    <header>
-      <h2 id="kodak-h">Many photos at once: the 24 Kodak photos on 1 to 4 workers</h2>
-      <p class="muted">Throughput, not one photo's time: every worker decodes whole photos on the same GPU, and every result is compared with the serial decode.</p>
-      <p id="kcapped" class="err" hidden></p>
-    </header>
-    <div class="kbody">
-      <div class="kside">
-        <ol id="kruns" class="rows"></ol>
-        <div class="go">
-          <button type="button" id="kgo" class="primary" hidden></button>
-          <button type="button" id="kreplay" class="quiet" disabled></button>
-          <p id="kstate" class="status" role="status"></p>
-        </div>
-        <p id="ksaid"></p>
-      </div>
-      <div id="kgrid" class="kgrid" aria-label="Kodak photos of the selected run"></div>
-    </div>
-  </section>
-</main>
-<footer id="prov"></footer>
+<!-- Built from hpcm_demo/web (Svelte): npm --prefix hpcm_demo/web ci && npm --prefix hpcm_demo/web run build.
+     recording.py export_html replaces the two exact style.css and app.js tags, so keep them as they are. -->
 <script src="app.js"></script>
 </body>
 </html>

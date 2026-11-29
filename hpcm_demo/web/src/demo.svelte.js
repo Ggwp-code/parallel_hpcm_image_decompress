@@ -84,7 +84,7 @@ class Demo {
   finale(on) {
     const s = this.shown, list = timed(s);
     const show = on && list.length && !this.job && !s.partial && list.some(r => r.img);
-    this.win = show ? {lines: winners(s), said: sentence(this.isFresh(), this.session.meta)} : null;
+    this.win = show ? {lines: winners(s), said: sentence(this.isFresh(), s.meta || this.session.meta)} : null;
   }
 
   drawWhy() {

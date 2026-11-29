@@ -74,11 +74,12 @@ def load_session(session_dir: Path) -> dict:
             continue
         body = {k: v for k, v in rec.items() if k not in ("version", "kind", "meta")}
         body = _map_images(body, lambda v, name=name: _confine(session_dir, name, v))
+        body["meta"] = rec.get("meta", {})
         if kind == "race":
             out["races"].append(body)
         else:
             out["kodak"] = body  # the later run wins
-        out["meta"] = rec.get("meta", {})
+        out["meta"] = body["meta"]
     return out
 
 

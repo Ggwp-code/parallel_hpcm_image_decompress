@@ -54,10 +54,10 @@ class RecordingTest(unittest.TestCase):
 
     def test_load_session_orders_races_and_picks_latest_kodak(self):
         s = self.session()
-        recording.write_run(s, "race", RACE, self.race_files(), {"gpu": "a"})
+        recording.write_run(s, "race", RACE, self.race_files(), {"gpu": "a", "gpu_power_limit_w": 129.33})
         recording.write_run(s, "kodak", KODAK, {}, {"gpu": "b"})
-        recording.write_run(s, "race", {**RACE, "photo": {"stem": "z"}}, self.race_files(), {"gpu": "c"})
-        recording.write_run(s, "kodak", {**KODAK, "reference": {"2": 1}}, {}, {"gpu": "d"})
+        recording.write_run(s, "race", {**RACE, "photo": {"stem": "z"}}, self.race_files(), {"gpu": "c", "gpu_power_limit_w": 130.45})
+        recording.write_run(s, "kodak", {**KODAK, "reference": {"2": 1}}, {}, {"gpu": "d", "gpu_power_limit_w": 137.56})
         out = recording.load_session(s)
         self.assertEqual(out["version"], 2)
         self.assertEqual([r["photo"]["stem"] for r in out["races"]], ["a", "z"])
@@ -66,7 +66,11 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(out["races"][0]["rungs"][0]["file"], "whole")
         self.assertEqual(out["kodak"]["reference"], {"2": 1})
         self.assertEqual(out["kodak"]["runs"][0]["photos"][0]["thumb"], "run-04-kodak/kodak/thumb-01.jpg")
-        self.assertEqual(out["meta"], {"gpu": "d"})
+        self.assertEqual([r["meta"] for r in out["races"]], [
+            {"gpu": "a", "gpu_power_limit_w": 129.33}, {"gpu": "c", "gpu_power_limit_w": 130.45},
+        ])
+        self.assertEqual(out["kodak"]["meta"], {"gpu": "d", "gpu_power_limit_w": 137.56})
+        self.assertEqual(out["meta"], out["kodak"]["meta"])
 
     def test_load_session_without_kodak_has_no_key(self):
         s = self.session()

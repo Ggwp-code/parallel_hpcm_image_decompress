@@ -11,7 +11,7 @@ Every token below is a CSS variable at the top of `web/src/style.css`. Change a 
 The page is written in Svelte 5 and built with Vite into the three files the server and the export use. The class demo needs no Node: the built files are committed.
 
 - **Sources:** `hpcm_demo/web/` (`package.json` with exact versions, `package-lock.json`, `vite.config.js`, `src/`). `src/lib.js` holds the constants, formatters and every sentence the page writes; `src/demo.svelte.js` holds the state, the shared replay clock and the job flow; the `.svelte` files hold the markup and component styles.
-- **Build:** `npm --prefix hpcm_demo/web ci && npm --prefix hpcm_demo/web run build`. It writes `hpcm_demo/page/app.js` (one classic IIFE script, no modules, no chunks, no network) and `hpcm_demo/page/style.css`. The build fails if it would emit anything else, or a closing `script` or `style` tag that would break the inlined export.
+- **Build with Node 26.13.1** using `npm --prefix hpcm_demo/web ci && npm --prefix hpcm_demo/web run build`. It writes `hpcm_demo/page/app.js` (one classic IIFE script, no modules, no chunks, no network) and `hpcm_demo/page/style.css`. The build fails if it would emit anything else, or a closing `script` or `style` tag that would break the inlined export.
 - **`page/index.html`** is hand-written and never touched by the build. It keeps the two exact tags `<link rel="stylesheet" href="style.css">` and `<script src="app.js"></script>` that `recording.export_html` replaces; the app mounts into `body`.
 - Rebuild and commit `page/app.js` and `page/style.css` after any change under `web/src/`.
 

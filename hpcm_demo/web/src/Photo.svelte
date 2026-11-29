@@ -16,7 +16,7 @@
   const said = $derived(!steps && p && r && !r.error && (s.partial || (r.img && hw)) ? verdict(r, s) : null);
   const costLine = $derived(r && !steps && p && !(s && s.partial) && r.img && hw ? cost(r, s, demo.evidence) : '');
   const zoomable = $derived(!!costLine && r.file === 't512' && s.seams && s.seams.length);
-  const pw = $derived(power(demo.session.meta));
+  const pw = $derived(power((s && s.meta) || demo.session.meta));
   const t = $derived(demo.clock);
 
   // the prepare and race steps; rung steps are shown on the ladder itself

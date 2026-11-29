@@ -15,7 +15,7 @@
   const photos = $derived((run && run.photos) || []);
   const saved = $derived(!(k && k.partial));  // a running job has saved no thumbnails yet
   const live = $derived(demo.mode === 'live');
-  const capped = $derived(power(demo.session.meta).capped);
+  const pw = $derived(power((k && k.meta) || demo.session.meta));
 
   function row(w) {
     const r = runs[w], n = r && Array.isArray(r.photos) ? r.photos.length : 0, ok = !!r && num(r.wall_ms);
@@ -36,7 +36,8 @@
   <header>
     <h2 id="kodak-h">Many photos at once: the 24 Kodak photos on 1 to 4 workers</h2>
     <p class="muted">Throughput, not one photo's time: every worker decodes whole photos on the same GPU, and every result is compared with the serial decode.</p>
-    {#if capped}<p class="err">{capped}</p>{/if}
+    {#if pw.capped}<p class="err">{pw.capped}</p>{/if}
+    {#if pw.line}<p class="muted">{pw.line}</p>{/if}
   </header>
   <div class="kbody">
     <div class="kside">

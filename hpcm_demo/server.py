@@ -189,8 +189,6 @@ class Handler(BaseHTTPRequestHandler):
                     saved = state.session_dir / "thumbs" / ds / name
                     if saved.is_file():
                         return self._file(saved.parent, name)
-                    if state.thumb_cache is None:
-                        state.thumb_cache = Path(tempfile.mkdtemp(prefix="hpcm-thumbs-"))
                     out = photos.thumbnail(item, state.thumb_cache / ds)
                 else:
                     out = photos.thumbnail(item, state.session_dir / "thumbs" / ds)
@@ -240,7 +238,22 @@ class Handler(BaseHTTPRequestHandler):
         self._send(202, {"id": job_id})
 
 
+class DemoServer(ThreadingHTTPServer):
+    def __init__(self, state: DemoState, port: int):
+        self.state = state
+        self._replay_cache = None
+        super().__init__(("127.0.0.1", port), Handler)
+        if state.jobs is None and state.thumb_cache is None:
+            self._replay_cache = tempfile.TemporaryDirectory(prefix="hpcm-thumbs-")
+            state.thumb_cache = Path(self._replay_cache.name)
+
+    def server_close(self):
+        super().server_close()
+        if self._replay_cache is not None:
+            self._replay_cache.cleanup()
+            self._replay_cache = None
+            self.state.thumb_cache = None
+
+
 def make_server(state: DemoState, port: int = 0) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.state = state
-    return srv
+    return DemoServer(state, port)

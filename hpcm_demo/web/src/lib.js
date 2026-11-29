@@ -92,9 +92,9 @@ export function cost(r, race, evidence) {
 
 export function sentence(fresh, meta) {
   if (fresh) return LIVE;
-  const m = meta || {};  // load_session keeps only the latest run's meta
+  const m = meta || {};
   return `Measured one decoder at a time${m.gpu ? ' on ' + m.gpu : ''}, replayed side by side` +
-    (m.created ? `; latest recording ${when(m.created)}.` : '.');
+    (m.created ? `; recorded ${when(m.created)}.` : '.');
 }
 
 // Exactness is scoped to the file: the whole-file rungs match Stock HPCM's pixels; a tiled rung matches only the
@@ -102,7 +102,7 @@ export function sentence(fresh, meta) {
 // Each line is [lead, rung label, rest].
 export function winners(race) {
   const list = timed(race);
-  const exactOf = r => (r.exact || {}).equal === true;
+  const exactOf = r => r.id !== 'fp16' && (r.exact || {}).equal === true;
   const st = list.find(r => r.id === 'stock'), all = fastest(list);
   const same = fastest(list.filter(r => r.file === 'whole' && (r.id === 'stock' || exactOf(r))));
   const tiled = fastest(list.filter(r => r.file !== 'whole' && (r.id === 'tiles512-1' || exactOf(r))));
@@ -115,7 +115,10 @@ export function winners(race) {
     lines.push(['Tiled file: ', LABEL[tiled.id], `, ${ms(tiled.ms)}, ${tiled.id === 'tiles512-1' ? 'the serial decode of that file'
       : 'bit-exact with the serial decode of that file'}${costs.length ? `; the file costs ${costs.join(' and ')}` : ''}.`]);
   }
-  if (all !== same && all !== tiled) lines.push(['Fastest overall: ', LABEL[all.id], `, ${ms(all.ms)}.`]);
+  if (all !== same && all !== tiled) {
+    const status = all.id !== 'fp16' && all.exact?.equal === false ? ' (not bit-exact)' : '';
+    lines.push(['Fastest overall: ', LABEL[all.id] + status, `, ${ms(all.ms)}.`]);
+  }
   return lines;
 }
 
@@ -141,20 +144,17 @@ export function reasons(race) {
     if (r.error) { text = `Failed on this run: ${r.error}`; err = true; }
     else if (v === null) text = `Time ${NA}.`;
     else if (id === 'stock') text = `${ms(v)} on this photo with the unchanged upstream decoder. The next two rungs must reproduce its pixels exactly.`;
-    else if (id === 'native') text = t('stock') ? `${faster(t('stock') - v, t('stock'), 'Stock HPCM')}. Only the entropy decoder changed, so this is the native rANS gain.`
+    else if (id === 'native') text = t('stock') ? `${faster(t('stock') - v, t('stock'), 'Stock HPCM')} on this run (one timed decode each).`
       : `${ms(v)}. Stock HPCM was not raced, so the gain is ${NA}.`;
-    else if (id === 'overlap') text = t('native') ? (t('native') > v ? `Overlap hides ${ms(t('native') - v)} of CPU decoding behind the attention step on this photo.`
-      : `${ms(v - t('native'))} slower than the native rANS rung on this run, so no CPU time was hidden.`)
+    else if (id === 'overlap') text = t('native') ? `${faster(t('native') - v, t('native'), 'the native rANS rung')} on this run (one timed decode each).`
       : t('stock') ? `${faster(t('stock') - v, t('stock'), 'Stock HPCM')}, with both changes.` : `${ms(v)}.`;
     else if (id === 'tiles512-1') {
       const o = t('overlap'), n = (files.t512 || {}).tiles;
-      text = o ? `Decoding ${num(n) ? n : NA} tiles one after another is ${faster(o - v, o, 'the whole photo')}` +
-        (v >= o ? ': the cost of tiling alone.' : ', with one worker and nothing in parallel.') : `${ms(v)}.`;
+      text = o ? `Decoding ${num(n) ? n : NA} tiles one after another is ${faster(o - v, o, 'the whole photo')} on this run.` : `${ms(v)}.`;
     } else if (id === 'tiles512-4') {
       const one = t('tiles512-1'), o = t('overlap');
       const parts = [one && `${times(one / v)} as fast as 1 worker on the same tiles`, o && `${times(o / v)} as fast as the whole-photo decoder`].filter(Boolean);
-      text = (parts.length ? `${parts.join(', and ')}.` + (one && one / v < 3 ? ' The 4 workers share one GPU, so the gain is far from 4x.' : '') : `${ms(v)}.`) +
-        " Its pixels match the 1-worker decode of the same tiled file exactly, not Stock HPCM's.";
+      text = (parts.length ? `${parts.join(', and ')}.` : `${ms(v)}.`) + ` ${verdict(r, race).text}`;
     } else if (id === 'tiles256-4') {
       const q = t('tiles512-4'), f = files.t256 || {};
       const extra = num(f.bytes) && num(wholeBytes) && wholeBytes > 0 ? `; the 256 px file is ${signed(100 * (f.bytes - wholeBytes) / wholeBytes)}% larger than the whole file` : '';
@@ -214,9 +214,9 @@ export function jobStatus(j, pick) {
   return run ? run.label : 'Starting the Kodak run';
 }
 
-// GPU power: a capped GPU silently runs slow. meta holds the latest recording's limits, null when unknown.
+// GPU power: compare the recorded enforced and default limits when known.
 export function power(meta) {
-  const lim = meta && meta.gpu_power_limit_w, def = meta && meta.gpu_power_default_w, W = v => +v.toFixed(1) + ' W';
+  const lim = meta && meta.gpu_power_limit_w, def = meta && meta.gpu_power_default_w, W = v => Math.round(v * 10) / 10 + ' W';
   return {
     capped: num(lim) && num(def) && lim < def ? `GPU power-capped at ${W(lim)} (default ${W(def)}): these times are not representative.` : '',
     line: num(lim) && num(def) ? `GPU power limit ${W(lim)}.` : '',

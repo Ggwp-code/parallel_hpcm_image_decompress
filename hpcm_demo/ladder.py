@@ -74,10 +74,16 @@ def gpu_power():
     return {'gpu_power_limit_w': watts(0), 'gpu_power_default_w': watts(1)}
 
 
-def meta(session):
+def meta(session, power_before=None):
+    power = gpu_power()
+    if power_before is not None:
+        limit, default = 'gpu_power_limit_w', 'gpu_power_default_w'
+        power[limit] = min((v for v in (power_before[limit], power[limit]) if v is not None), default=None)
+        if power[default] is None:
+            power[default] = power_before[default]
     rev = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     return {'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'checkpoint_sha256': session.checkpoint_sha256,
-            'gpu': torch.cuda.get_device_name(), 'source_revision': rev or 'unknown', **gpu_power()}
+            'gpu': torch.cuda.get_device_name(), 'source_revision': rev or 'unknown', **power}
 
 
 def _saved(directory, stem, makers, progress):

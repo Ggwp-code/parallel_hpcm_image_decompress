@@ -29,7 +29,7 @@ class ServerCase(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
         (tmp / "session").mkdir()
         (tmp / "secret.txt").write_text("secret")
-        state = DemoState(tmp / "session", jobs, {"e": None}, tmp / "lock" / "gpu.lock")
+        state = DemoState(tmp / "session", jobs, {"e": None}, tmp / "lock" / "gpu.lock", thumb_cache=tmp / "thumbs")
         srv = make_server(state)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -161,6 +161,7 @@ class ServerCase(unittest.TestCase):
         before = tree()
         status, jpg = self.req("GET", f"/thumbs/clic/{stem}.jpg")
         self.assertEqual((status, jpg[:2], tree()), (200, b"\xff\xd8", before))
+        self.assertEqual((self.state.thumb_cache / "clic" / f"{stem}.jpg").read_bytes(), jpg)
         saved = self.state.session_dir / "thumbs" / "clic"
         saved.mkdir(parents=True)
         (saved / f"{stem}.jpg").write_bytes(JPG)  # an existing session thumbnail wins

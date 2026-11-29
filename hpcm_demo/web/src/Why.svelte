@@ -14,7 +14,7 @@
   const wholeCap = $derived.by(() => {
     if (!whole) return '';
     const end = Math.max(...whole.map(x => x[4])), cpu = whole.filter(x => x[0] === 'rans').reduce((s, x) => s + x[4] - x[3], 0);
-    return `CPU entropy decoding takes ${ms(cpu)} of the ${ms(end)} pass; the GPU phases take the rest.`;
+    return `CPU entropy decoding is busy for ${ms(cpu)} of the ${ms(end)} pass.`;
   });
 </script>
 

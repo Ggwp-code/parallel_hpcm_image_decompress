@@ -6,6 +6,7 @@ reported in ms from its pass's t0. Results follow recording format version 2 (th
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -55,14 +56,22 @@ def _sha(data):
 
 
 def gpu_power():
-    """Current and default GPU power limit in W (a power-capped GPU silently runs slow); None when unknown."""
+    """Enforced and default GPU power limit in W (a power-capped GPU silently runs slow); None per unknown field."""
     try:
-        out = subprocess.run(['nvidia-smi', '--query-gpu=power.limit,power.default_limit',
+        out = subprocess.run(['nvidia-smi', '--query-gpu=enforced.power.limit,power.default_limit',
                               '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=10, check=True)
-        limit, default = (float(v) for v in out.stdout.splitlines()[0].split(','))
+        fields = out.stdout.splitlines()[0].split(',')
     except Exception:
-        limit = default = None
-    return {'gpu_power_limit_w': limit, 'gpu_power_default_w': default}
+        fields = []
+
+    def watts(i):
+        try:
+            v = float(fields[i])
+        except (IndexError, ValueError):  # '[N/A]' and garbage
+            return None
+        return v if math.isfinite(v) else None
+
+    return {'gpu_power_limit_w': watts(0), 'gpu_power_default_w': watts(1)}
 
 
 def meta(session):
